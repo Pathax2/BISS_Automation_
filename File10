@@ -1,21 +1,3 @@
-can you integrate your changes in the below file ? 
-note regenerate the entire file 
-previous code block was 
-
-        // The GIS map may need a 'Select Feature' link to activate selection mode -
-        // wait up to 22 seconds for it to appear, then click it if it does
-        if (isVisible(ObjReader.getLocator("selectFeature"), 22))
-        {
-            iAction("CLICK", "XPATH", ObjReader.getLocator("selectFeature"), null);
-        }
-
-        if (isVisible(ObjReader.getLocator("mainMapImage"), 12))
-        {
-            // Click somewhere on the map image to trigger the parcel selection underneath
-            iAction("CLICK", "XPATH", ObjReader.getLocator("mainMapImage"), null);
-        }
-
-
 // ===================================================================================================================================
 // File          : TC_03.java
 // Package       : stepdefinitions
@@ -91,11 +73,21 @@ previous code block was
 //                              of a 10-row table and never reached the next partner herd tab. The key now excludes every
 //                              disabled form, and the step also stops when Next page does not change the page. Each tab
 //                              logs its error row count before fixing; after the last tab every tab is checked once more.
+// Updated       : 03-12-2026 - "adds a parcel from the GIS map": the Select Feature click could be sent while the legacy map
+//                              was still loading (a full-screen loading layer sits on top of the page), and then did nothing.
+//                              New helper selectParcelOnGisMap: waits for the map (waitForGisMapReady), clicks Select Feature
+//                              and checks the Instructional Text box reads 'Selecting Features' (key iMapSelectModeOn), clicks
+//                              the middle of the map with a real mouse click (clickGisMapCentre), and repeats up to 3 times
+//                              until the parcel list is shown. Needs the new Object Repository key iMapSelectModeOn.
 // ===================================================================================================================================
 
 package stepdefinitions;
 
 import com.microsoft.playwright.Locator;
+import com.microsoft.playwright.Mouse;
+import com.microsoft.playwright.Page;
+import com.microsoft.playwright.PlaywrightException;
+import com.microsoft.playwright.options.BoundingBox;
 import commonFunctions.CommonFunctions;
 import commonFunctions.UiHelpers;
 import io.cucumber.datatable.DataTable;
@@ -1630,6 +1622,143 @@ public class TC_03 {
     //  LAND DETAILS - ADD PARCEL FROM GIS MAP
     // ===================================================================================================================================
 
+    // Runs in the browser. true when the legacy GIS map can take a click:
+    //   apiEMapObj, startSelectFeature - the map scripts have loaded (the Select Feature link calls startSelectFeature)
+    //   mainMapIMG1                    - the map image (Object Repository key mainMapImage) has been drawn
+    //   loadingDiv, imgWorking         - the full-screen loading layer and the map's own loading layer are hidden
+    private static final String JS_GIS_MAP_READY =
+            "() => { const hidden = id => { const e = document.getElementById(id); return !e || window.getComputedStyle(e).display === 'none'; };"
+                    + " const img = document.getElementById('mainMapIMG1');"
+                    + " return typeof apiEMapObj !== 'undefined' && typeof startSelectFeature === 'function'"
+                    + " && !!img && img.complete && img.naturalWidth > 0 && hidden('loadingDiv') && hidden('imgWorking'); }";
+
+    // ***************************************************************************************************************************************************************************************
+    // Function Name : waitForGisMapReady
+    // Description   : Waits until the legacy GIS map has loaded its scripts, drawn the map image and hidden both loading
+    //                 layers. A click sent before that is blocked by the loading layer or ignored by the map.
+    //                 Never fails the step: after the timeout it logs a warning and the step carries on.
+    // Parameters    : pWhere (String) - log prefix | pSeconds (int) - how long to wait
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 03-12-2026
+    // ***************************************************************************************************************************************************************************************
+    private static void waitForGisMapReady(String pWhere, int pSeconds)
+    {
+        long iStart = System.currentTimeMillis();
+        try
+        {
+            CommonFunctions.getPage().waitForFunction(JS_GIS_MAP_READY, null, new Page.WaitForFunctionOptions().setTimeout(pSeconds * 1000d));
+            pause(500);
+            log.info(pWhere + " Map ready after " + (System.currentTimeMillis() - iStart) + " ms.");
+        }
+        catch (PlaywrightException iNotReady)
+        {
+            log.warning(pWhere + " Map not reported ready after " + pSeconds + " s - continuing.");
+        }
+    }
+
+    // true when the Instructional Text box reads 'Selecting Features' within pSeconds (looks in the page, shown or not)
+    private static boolean selectModeOn(String pXpath, int pSeconds)
+    {
+        long iEnd = System.currentTimeMillis() + pSeconds * 1000L;
+        do
+        {
+            if (countOf(pXpath) > 0) { return true; }
+            pause(250);
+        }
+        while (System.currentTimeMillis() < iEnd);
+        return false;
+    }
+
+    // ***************************************************************************************************************************************************************************************
+    // Function Name : clickGisMapCentre
+    // Description   : Real mouse click (move, press, release) in the middle of the map image. The map listens for mouse
+    //                 press and release, so a JavaScript click does nothing on it. The click goes to whichever map layer
+    //                 is on top at that point, as it does for a person.
+    //                 This click does not go through iAction, so it has no row in the Word step log - see the [MAP] log lines.
+    // Parameters    : pMapXpath (String) - XPath of the map image | pWhere (String) - log prefix
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 03-12-2026
+    // ***************************************************************************************************************************************************************************************
+    private static void clickGisMapCentre(String pMapXpath, String pWhere)
+    {
+        BoundingBox iBox = xp(pMapXpath).first().boundingBox();
+        if (iBox == null)
+        {
+            log.warning(pWhere + " The map image has no size on screen - map click skipped.");
+            return;
+        }
+
+        double iX = iBox.x + iBox.width / 2;
+        double iY = iBox.y + iBox.height / 2;
+        CommonFunctions.getPage().mouse().click(iX, iY, new Mouse.ClickOptions().setDelay(80));
+        log.info(pWhere + " Map clicked at " + Math.round(iX) + "," + Math.round(iY) + " (centre of the map image).");
+    }
+
+    // ***************************************************************************************************************************************************************************************
+    // Function Name : selectParcelOnGisMap
+    // Description   : 1. Waits for the map to be ready (loading layers gone, map scripts loaded).
+    //                 2. Clicks Select Feature when the link is shown (22 s on the first try, as before) and checks the
+    //                    Instructional Text box reads 'Selecting Features'. If it does not, the link is clicked once more.
+    //                 3. Clicks the middle of the map with a real mouse click.
+    //                 4. Checks that the parcel list is shown. If not, steps 1 to 3 are repeated, 3 tries in total.
+    //                 When the list never shows, nothing more is done here: the parcel row click that follows fails with
+    //                 its normal message and screenshot, so the failure is reported in the same place as before.
+    //                 Object Repository keys: selectFeature, iMapSelectModeOn (new), mainMapImage, parcelRowSpecific.
+    // Parameters    : pWhere (String) - log prefix
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 03-12-2026
+    // ***************************************************************************************************************************************************************************************
+    private static void selectParcelOnGisMap(String pWhere)
+    {
+        String iSelectFeature = ObjReader.getLocator("selectFeature");
+        String iSelectModeOn  = ObjReader.getLocator("iMapSelectModeOn");
+        String iMapImage      = ObjReader.getLocator("mainMapImage");
+        String iParcelRow     = ObjReader.getLocator("parcelRowSpecific");
+
+        if (!isVisible(iMapImage, 30))
+        {
+            log.warning(pWhere + " The map image is not shown after 30 s - the parcel row click will report the failure.");
+            return;
+        }
+
+        for (int iTry = 1; iTry <= 3; iTry++)
+        {
+            waitForGisMapReady(pWhere, iTry == 1 ? 60 : 15);
+
+            if (isVisible(iSelectFeature, iTry == 1 ? 22 : 3))
+            {
+                iAction("CLICK", "XPATH", iSelectFeature, null);
+
+                if (selectModeOn(iSelectModeOn, 3))
+                {
+                    log.info(pWhere + " Select mode is on.");
+                }
+                else
+                {
+                    log.warning(pWhere + " Select mode not shown after the Select Feature click - clicking it once more.");
+                    iAction("CLICK", "XPATH", iSelectFeature, null);
+                    log.info(pWhere + (selectModeOn(iSelectModeOn, 3) ? " Select mode is on." : " Select mode still not shown - continuing with the map click."));
+                }
+            }
+            else
+            {
+                log.info(pWhere + " Select Feature link not shown - going straight to the map click.");
+            }
+
+            clickGisMapCentre(iMapImage, pWhere);
+
+            if (isVisible(iParcelRow, 15))
+            {
+                log.info(pWhere + " Parcel list shown after map click " + iTry + ".");
+                return;
+            }
+            log.warning(pWhere + " No parcel list 15 s after map click " + iTry + " of 3.");
+        }
+
+        log.warning(pWhere + " Parcel list not shown after 3 map clicks - the parcel row click will report the failure.");
+    }
+
+
     // ***************************************************************************************************************************************************************************************
     // Step          : When the agent adds a parcel from the GIS map with the following details
     // Description   : Opens the map interface, selects county and townland, fills parcel fields
@@ -1655,18 +1784,9 @@ public class TC_03 {
         // Launch the interactive map viewer so the agent can visually select the parcel boundary
         iAction("CLICK", "XPATH", ObjReader.getLocator("iMapOpenBtn"), null);
 
-        // The GIS map may need a 'Select Feature' link to activate selection mode -
-        // wait up to 22 seconds for it to appear, then click it if it does
-        if (isVisible(ObjReader.getLocator("selectFeature"), 22))
-        {
-            iAction("CLICK", "XPATH", ObjReader.getLocator("selectFeature"), null);
-        }
-
-        if (isVisible(ObjReader.getLocator("mainMapImage"), 12))
-        {
-            // Click somewhere on the map image to trigger the parcel selection underneath
-            iAction("CLICK", "XPATH", ObjReader.getLocator("mainMapImage"), null);
-        }
+        // Select Feature, the map click and the parcel list - repeated until the parcel list is shown.
+        // The map is given time to finish loading first: a click sent while it loads does nothing (see selectParcelOnGisMap)
+        selectParcelOnGisMap("[MAP]");
 
         // The multi-select table now shows matching parcels - click the specific row we want
         iAction("CLICK", "XPATH", ObjReader.getLocator("parcelRowSpecific"), null);
