@@ -1,37 +1,52 @@
-Feature: TC_01_ENTS - Transfer Application End-to-End Regression Pack (Same Agent)
+Feature: TC_29_ENTS - Transfer submitted in iNet, then captured and approved by staff in ENTS Core
 
   # --------------------------------------------------------------------------------------------------------------------
   # Purpose:
-  #   Single end-to-end regression journey covering all Transfer of Entitlements flows
-  #   within the same agent in the BISS Application Portal.
+  #   An agent submits a Transfer of Entitlements application in the iNet portal. A staff user then opens it in the
+  #   ENTS Core application and completes the data capture, and a second staff user approves it.
   #
-  #   Each section performs the full Transferor → Transferee cycle:
-  #     Transferor : Search herd → Create Transfer → Search transferee → Select type →
-  #                  Add entitlement → Notes → Upload document → Send for acceptance
-  #     Transferee : Navigate to Transfers → Search herd → View → Enter transfer key →
-  #                  Notes → Submit to DAFM
+  #   Each section runs the same three parts:
+  #     iNet (agent)            : create the transfer -> upload the document -> send for acceptance -> transfer key ->
+  #                               transferee acceptance -> Submit Application to DAFM
+  #     ENTS Core (staff 1)     : login -> search the transferor herd -> scheme year -> Transfers -> the first row is the
+  #                               submitted transfer (transferee, today's date, status Received) -> Begin Data Capture ->
+  #                               Stage 1 Supporting Documentation -> Stage 2 Transferor Details -> Stage 3 Transferee
+  #                               Details -> Stage 4 Add Entitlements (Save) -> Apply
+  #     ENTS Core (staff 2)     : logout, login as the approver -> same herd, year and tab -> View Detail -> BISS Checks,
+  #                               Validations and Overrides -> Save -> Apply -> logout
   #
   #   Transfer types covered:
-  #     Section 1 : Change of Legal Entity  (code 206)
-  #     Section 2 : Change of Registration  (code 201)
-  #     Section 3 : Inheritance             (code 201)
-  #     Section 4 : Gift                    (code 202)
-  #     Section 5 : Lease                   (code 211) — includes lease year selection
-  #     Section 6 : Division                (code 204)
-  #     Section 7 : Sale                    (code 212)
+  #     Section 1 : Gift of Entitlements
+  #     Section 2 : Change of Registration Details
+  #     Section 3 : Inheritance of Entitlements   (Stage 1 also ticks the tag "Inheritance Beneficiary List")
+  #     Section 4 : Lease of Entitlements         (lease year selected)
+  #     Section 5 : Sale of Entitlements
   #
-  # Migrated from: TC_01_ENTS.feature (legacy 8 separate scenarios)
-  #   TC_01 → Section 1    TC_02 → Section 2    TC_03 → Section 3    TC_04 → Section 4
-  #   TC_05 → Section 5    TC_07 → Section 6    TC_08 → Section 7
+  # Migrated from: the Selenium feature of this flow, steps of ENTS_Core_StaffSteps (09-12-2026)
+  #   Left out on purpose: the second Inheritance section (it was a copy of the first, with the header "Gift") and the
+  #   Division section (it was commented out).
+  #   "Given the "agent" is on the login page of the Inet Application" is replaced by the login steps every other ENTS
+  #   feature uses; "the user switches to the Inet Application" opens the iNet portal again in the same browser.
   #
   # Notes:
-  #   1. Herd numbers are hardcoded test fixtures — update in TestData.xlsx if they expire.
-  #   2. Each transfer uses 0.01 entitlement units as a minimal regression test value.
-  #   3. The transferee acceptance uses the transfer key captured during the transferor flow.
-  #   4. Steps are designed for reuse across TC_02_ENTS (different agent transfers) if needed.
+  #   1. Runtime test data: {transferor.herd}, {transferee.herd} and {transferee.name} are replaced at run time by two
+  #      herds of the logged-in agent, as in TC_01_ENTS. No herd number or farmer name is written in this file.
+  #      Keep the tokens: the ENTS Core steps read the herds of the pair picked by the create step.
+  #   2. Each transfer uses 0.01 entitlement units.
+  #   3. The three logins (agent, data capture user, approver) use the Password column of the TC_29_ENTS row of
+  #      TestData.xlsx. The staff login page address is staff.url (or the StaffURL column of the Config sheet).
+  #   4. The scheme year "2026" is typed in the ENTS Core steps of every section - change it there at year end.
+  #
+  # Step reuse:
+  #   Login page / open application / BISS Home / Left Menu       -> stepdefinitions.TC_03
+  #   Agent login                                                 -> stepdefinitions.ENTS.TC_08_ENTS
+  #   Transfers tab                                               -> stepdefinitions.TC_06
+  #   Create, upload, send, transfer key, submitted               -> stepdefinitions.ENTS.TC_01_ENTS
+  #   Transferee acceptance                                       -> stepdefinitions.ENTS.TC_07_ENTS
+  #   Every "the user ..." step and the submitted transfer check  -> stepdefinitions.ENTS.TC_29_ENTS
   #
   # Author : Aniket Pathare | aniket.pathare@government.ie
-  # Created: 31-03-2026
+  # Created: 09-12-2026
   # --------------------------------------------------------------------------------------------------------------------
 
   Background:
@@ -42,37 +57,33 @@ Feature: TC_01_ENTS - Transfer Application End-to-End Regression Pack (Same Agen
     And the agent navigates to the "Home" and "My Clients" Left Menu Link
     And the agent switches to the "Transfers" tab on the My Client page
 
-  @regression @transfers @e2e
-  Scenario: AT-ENTS-TRANSFERS-E2E - Agent completes all transfer types within the same agent
+  @regression @transfers @entscore @tc29
+  Scenario: AT-ENTS-TRANSFERS-STAFF-APPROVAL - Transfers submitted by an agent are captured and approved in ENTS Core
 
     # ===========================================
-    # SECTION 1 : Change of Legal Entity (206)
-    # Covers: TC_01
+    # SECTION 1 : Gift of Entitlements
     # ===========================================
 
-    # --- Transferor ---
+    # --- iNet : transferor and transferee (same agent) ---
     When the agent creates a transfer application with the following details
-      | transferorHerd | D1980875            |
-      | transfereeHerd | D1071310	         |
-      | transfereeName | Stephen Kelly       |
-      | transferType   | Gift of Entitlements|
-      | entitlements   | 0.01                |
-      | notes          | Test Notes          |
+      | transferorHerd | {transferor.herd}    |
+      | transfereeHerd | {transferee.herd}    |
+      | transfereeName | {transferee.name}    |
+      | transferType   | Gift of Entitlements |
+      | entitlements   | 0.01                 |
+      | notes          | Test Notes           |
     And the agent uploads the transferor signature document
     And the agent sends the transfer for acceptance
     Then the transfer key should be captured
-
-    # --- Transferee ---
     And the agent navigates to the "Home" and "My Clients" Left Menu Link
     And the agent switches to the "Transfers" tab on the My Client page
     And the ETF partner completes the transferee acceptance flow
-      | transfereeHerd | D1071310      |
-      | notes          | Approved Test |
+      | transfereeHerd | {transferee.herd} |
+      | notes          | Approved Test     |
     Then the transfer should be submitted successfully
 
-        #--- ENTS Core Application Verification and Data Capture---
-
-    And the user logs into the ENTS core application as "agr2214"
+    # --- ENTS Core : data capture ---
+    When the user logs into the ENTS core application as "agr2214"
     And the user enters the herd ID and clicks on search
     When the user clicks on the scheme year "2026"
     And the user clicks on menu option "Transfers"
@@ -84,48 +95,41 @@ Feature: TC_01_ENTS - Transfer Application End-to-End Regression Pack (Same Agen
     And the user completes the Add Entitlements section-Stage 4
     And the user clicks on the Apply button
 
-  #---Late Application Approval---
+    # --- ENTS Core : approval by a second staff user ---
+    And the user logs out of the application and logs back in with different login id "agr2318" to approve the application
+    When the user clicks on the "View Detail" button in the Transfer Out section
+    Then the user approves the late application successfully
+    And the user switches to the Inet Application
 
-   And the user logs out of the application and logs back in with different login id "agr2318" to approve the application
-   When the user clicks on the "View Detail" button in the Transfer Out section
-   Then the user approves the late application successfully
-   And the user switches to the Inet Application
+    # ===========================================
+    # SECTION 2 : Change of Registration Details
+    # ===========================================
 
-#    # ===========================================
-#    # SECTION 2 : Change of Registration (201)
-#    # Covers: TC_02
-#    # ===========================================
-#
-#    # --- Transferor
-
-    Given the "agent" is on the login page of the Inet Application
+    # --- iNet : transferor and transferee (same agent) ---
     When the individual logs in as transferor "aga6730"
     And the agent opens the "Basic Income Support for Sustainability" application
     Then the agent should land on the BISS Home page
     And the agent navigates to the "Home" and "My Clients" Left Menu Link
     And the agent switches to the "Transfers" tab on the My Client page
     And the agent creates a transfer application with the following details
-      | transferorHerd | D1200233     |
-      | transfereeHerd | D1940504     |
-      | transfereeName |Mary Kelly    |
-      | transferType   | Change of Registration Details|
-      | entitlements   | 0.01         |
-      | notes          | Test Notes   |
+      | transferorHerd | {transferor.herd}              |
+      | transfereeHerd | {transferee.herd}              |
+      | transfereeName | {transferee.name}              |
+      | transferType   | Change of Registration Details |
+      | entitlements   | 0.01                           |
+      | notes          | Test Notes                     |
     And the agent uploads the transferor signature document
     And the agent sends the transfer for acceptance
     Then the transfer key should be captured
-
-#    # --- Transferee ---
     And the agent navigates to the "Home" and "My Clients" Left Menu Link
     And the agent switches to the "Transfers" tab on the My Client page
     And the ETF partner completes the transferee acceptance flow
-      | transfereeHerd | D1940504  |
-      | notes          | Approved Test |
+      | transfereeHerd | {transferee.herd} |
+      | notes          | Approved Test     |
     Then the transfer should be submitted successfully
 
-         #--- ENTS Core Application Verification & Data Capture---
-
-    And the user logs into the ENTS core application as "agr2214"
+    # --- ENTS Core : data capture ---
+    When the user logs into the ENTS core application as "agr2214"
     And the user enters the herd ID and clicks on search
     When the user clicks on the scheme year "2026"
     And the user clicks on menu option "Transfers"
@@ -137,102 +141,41 @@ Feature: TC_01_ENTS - Transfer Application End-to-End Regression Pack (Same Agen
     And the user completes the Add Entitlements section-Stage 4
     And the user clicks on the Apply button
 
-      #---Late Application Approval---
-
+    # --- ENTS Core : approval by a second staff user ---
     And the user logs out of the application and logs back in with different login id "agr2318" to approve the application
     When the user clicks on the "View Detail" button in the Transfer Out section
     Then the user approves the late application successfully
     And the user switches to the Inet Application
 
+    # ===========================================
+    # SECTION 3 : Inheritance of Entitlements
+    # ===========================================
 
-#    # ===========================================
-#    # SECTION 3 : Inheritance of Entitlements (201)
-#    # Covers: TC_03
-#    # ===========================================
-#
-#    # --- Transferor ---
-    Given the "agent" is on the login page of the Inet Application
+    # --- iNet : transferor and transferee (same agent) ---
     When the individual logs in as transferor "aga6730"
     And the agent opens the "Basic Income Support for Sustainability" application
     Then the agent should land on the BISS Home page
     And the agent navigates to the "Home" and "My Clients" Left Menu Link
     And the agent switches to the "Transfers" tab on the My Client page
     And the agent creates a transfer application with the following details
-      | transferorHerd | D1980344         |
-      | transfereeHerd | D2050740		  |
-      | transfereeName | Sean Forde       |
-      | transferType   | Inheritance of Entitlements|
-      | entitlements   | 0.01             |
-      | notes          | Test Notes       |
-    And the agent uploads the transferor signature document
-    And the agent sends the transfer for acceptance
-    Then the transfer key should be captured
-#
-#    #---Transferee---
-    And the agent navigates to the "Home" and "My Clients" Left Menu Link
-    And the agent switches to the "Transfers" tab on the My Client page
-    And the ETF partner completes the transferee acceptance flow
-      | transfereeHerd | D2050740  |
-      | notes          | Approved Test |
-    Then the transfer should be submitted successfully
-
-         #---ENTS Core Application Verification & Data Capture---
-
-    And the user logs into the ENTS core application as "agr2214"
-    And the user enters the herd ID and clicks on search
-    When the user clicks on the scheme year "2026"
-    And the user clicks on menu option "Transfers"
-    Then the submitted transfer application should be displayed
-    And the user clicks on the "Begin Data Capture" button in the Transfer Out section
-    And the user completes the Supporting Documentation section for "Inheritance"
-    And the user completes the Transferor Details section-Stage 2
-    And the user completes the Transferee Details section-Stage 3
-    And the user completes the Add Entitlements section-Stage 4
-    And the user clicks on the Apply button
-
-   #---Late Application Approval---
-
-    And the user logs out of the application and logs back in with different login id "agr2318" to approve the application
-    When the user clicks on the "View Detail" button in the Transfer Out section
-    Then the user approves the late application successfully
-    And the user switches to the Inet Application
-
-
-#
-#    # ===========================================
-#    # SECTION 4 : Gift of Entitlements (202)
-#    # Covers: TC_04
-#    # ===========================================
-#
-#    # --- Transferor ---
-    Given the "agent" is on the login page of the Inet Application
-    When the individual logs in as transferor "aga6730"
-    And the agent opens the "Basic Income Support for Sustainability" application
-    Then the agent should land on the BISS Home page
-    And the agent navigates to the "Home" and "My Clients" Left Menu Link
-    And the agent switches to the "Transfers" tab on the My Client page
-    And the agent creates a transfer application with the following details
-      | transferorHerd | D1941152            |
-      | transfereeHerd | D1321065           |
-      | transfereeName | Michael Reilly |
+      | transferorHerd | {transferor.herd}           |
+      | transfereeHerd | {transferee.herd}           |
+      | transfereeName | {transferee.name}           |
       | transferType   | Inheritance of Entitlements |
-      | entitlements   | 0.01                |
-      | notes          | Test Notes          |
+      | entitlements   | 0.01                        |
+      | notes          | Test Notes                  |
     And the agent uploads the transferor signature document
     And the agent sends the transfer for acceptance
     Then the transfer key should be captured
-#
-#    # --- Transferee ---
     And the agent navigates to the "Home" and "My Clients" Left Menu Link
     And the agent switches to the "Transfers" tab on the My Client page
     And the ETF partner completes the transferee acceptance flow
-      | transfereeHerd | D1321065  |
-      | notes          | Approved Test |
+      | transfereeHerd | {transferee.herd} |
+      | notes          | Approved Test     |
     Then the transfer should be submitted successfully
 
-         # ---ENTS Core Application Verification & Data Capture---
-
-    And the user logs into the ENTS core application as "agr2214"
+    # --- ENTS Core : data capture ---
+    When the user logs into the ENTS core application as "agr2214"
     And the user enters the herd ID and clicks on search
     When the user clicks on the scheme year "2026"
     And the user clicks on menu option "Transfers"
@@ -244,31 +187,27 @@ Feature: TC_01_ENTS - Transfer Application End-to-End Regression Pack (Same Agen
     And the user completes the Add Entitlements section-Stage 4
     And the user clicks on the Apply button
 
-      #---Late Application Approval---
-
+    # --- ENTS Core : approval by a second staff user ---
     And the user logs out of the application and logs back in with different login id "agr2318" to approve the application
     When the user clicks on the "View Detail" button in the Transfer Out section
     Then the user approves the late application successfully
     And the user switches to the Inet Application
 
+    # ===========================================
+    # SECTION 4 : Lease of Entitlements
+    # NOTE: Lease needs the lease year selection (leaseYear row)
+    # ===========================================
 
-#    # ===========================================
-#    # SECTION 5 : Lease of Entitlements (211)
-#    # Covers: TC_05
-#    # NOTE: Lease requires an additional lease year selection step
-#    # ===========================================
-#
-#    # --- Transferor ---
-    Given the "agent" is on the login page of the Inet Application
+    # --- iNet : transferor and transferee (same agent) ---
     When the individual logs in as transferor "aga6730"
     And the agent opens the "Basic Income Support for Sustainability" application
     Then the agent should land on the BISS Home page
     And the agent navigates to the "Home" and "My Clients" Left Menu Link
     And the agent switches to the "Transfers" tab on the My Client page
     And the agent creates a transfer application with the following details
-      | transferorHerd | D2010306              |
-      | transfereeHerd | D1740670	              |
-      | transfereeName | Ellen Hickey           |
+      | transferorHerd | {transferor.herd}     |
+      | transfereeHerd | {transferee.herd}     |
+      | transfereeName | {transferee.name}     |
       | transferType   | Lease of Entitlements |
       | entitlements   | 0.01                  |
       | leaseYear      | Yes                   |
@@ -276,18 +215,15 @@ Feature: TC_01_ENTS - Transfer Application End-to-End Regression Pack (Same Agen
     And the agent uploads the transferor signature document
     And the agent sends the transfer for acceptance
     Then the transfer key should be captured
-#
-#    # --- Transferee ---
     And the agent navigates to the "Home" and "My Clients" Left Menu Link
     And the agent switches to the "Transfers" tab on the My Client page
     And the ETF partner completes the transferee acceptance flow
-      | transfereeHerd | D1740670  |
-      | notes          | Approved Test |
+      | transfereeHerd | {transferee.herd} |
+      | notes          | Approved Test     |
     Then the transfer should be submitted successfully
 
-         #---ENTS Core Application Verification & Data Capture---
-
-    And the user logs into the ENTS core application as "agr2214"
+    # --- ENTS Core : data capture ---
+    When the user logs into the ENTS core application as "agr2214"
     And the user enters the herd ID and clicks on search
     When the user clicks on the scheme year "2026"
     And the user clicks on menu option "Transfers"
@@ -299,79 +235,41 @@ Feature: TC_01_ENTS - Transfer Application End-to-End Regression Pack (Same Agen
     And the user completes the Add Entitlements section-Stage 4
     And the user clicks on the Apply button
 
-
-      #---Late Application Approval---
-
+    # --- ENTS Core : approval by a second staff user ---
     And the user logs out of the application and logs back in with different login id "agr2318" to approve the application
     When the user clicks on the "View Detail" button in the Transfer Out section
     Then the user approves the late application successfully
     And the user switches to the Inet Application
 
-#    # ===========================================
-#    # SECTION 6 : Division of Entitlements (204)
-#    # Covers: TC_07
-#    # ===========================================
-#
-#    # --- Transferor ---
-#    Given the "agent" is on the login page of the Inet Application
-#    When the individual logs in as transferor "aga6077"
-#    And the agent opens the "Basic Income Support for Sustainability" application
-#    Then the agent should land on the BISS Home page
-#    And the agent navigates to the "Home" and "My Clients" Left Menu Link
-#    And the agent switches to the "Transfers" tab on the My Client page
-#    And the agent creates a transfer application with the following details
-#      | transferorHerd | C1250483         |
-#      | transfereeHerd | C1050212         |
-#      | transfereeName | Padraig Costello |
-#      | transferType   | Division of Entitlements (Scission)|
-#      | entitlements   | 0.01             |
-#      | notes          | Test Notes       |
-#    And the agent uploads the transferor signature document
-#    And the agent sends the transfer for acceptance
-#    Then the transfer key should be captured
-##
-##    # --- Transferee ---
-#    And the agent navigates to the "Home" and "My Clients" Left Menu Link
-#    And the agent switches to the "Transfers" tab on the My Client page
-#    And the ETF partner completes the transferee acceptance flow
-#      | transfereeHerd | C1050212 |
-#      | notes          | Approved Test |
-#    Then the transfer should be submitted successfully
+    # ===========================================
+    # SECTION 5 : Sale of Entitlements
+    # ===========================================
 
-#    # ===========================================
-#    # SECTION 7 : Sale of Entitlements (212)
-#    # Covers: TC_08
-#    # ===========================================
-#
-#    # --- Transferor ---
-    Given the "agent" is on the login page of the Inet Application
+    # --- iNet : transferor and transferee (same agent) ---
     When the individual logs in as transferor "aga6730"
     And the agent opens the "Basic Income Support for Sustainability" application
     Then the agent should land on the BISS Home page
     And the agent navigates to the "Home" and "My Clients" Left Menu Link
     And the agent switches to the "Transfers" tab on the My Client page
     And the agent creates a transfer application with the following details
-      | transferorHerd | D2310121        |
-      | transfereeHerd | D2040272        |
-      | transfereeName | Tom Flynn|
-      | transferType   | Sale of Entitlements|
-      | entitlements   | 0.01            |
-      | notes          | Test Notes      |
+      | transferorHerd | {transferor.herd}    |
+      | transfereeHerd | {transferee.herd}    |
+      | transfereeName | {transferee.name}    |
+      | transferType   | Sale of Entitlements |
+      | entitlements   | 0.01                 |
+      | notes          | Test Notes           |
     And the agent uploads the transferor signature document
     And the agent sends the transfer for acceptance
     Then the transfer key should be captured
-#
-#    # --- Transferee ---
     And the agent navigates to the "Home" and "My Clients" Left Menu Link
     And the agent switches to the "Transfers" tab on the My Client page
     And the ETF partner completes the transferee acceptance flow
-      | transfereeHerd | D2040272 |
-      | notes          | Approved Test |
+      | transfereeHerd | {transferee.herd} |
+      | notes          | Approved Test     |
     Then the transfer should be submitted successfully
 
-         #--- ENTS Core Application Verification & Data Capture ---
-
-    And the user logs into the ENTS core application as "agr2214"
+    # --- ENTS Core : data capture ---
+    When the user logs into the ENTS core application as "agr2214"
     And the user enters the herd ID and clicks on search
     When the user clicks on the scheme year "2026"
     And the user clicks on menu option "Transfers"
@@ -383,8 +281,8 @@ Feature: TC_01_ENTS - Transfer Application End-to-End Regression Pack (Same Agen
     And the user completes the Add Entitlements section-Stage 4
     And the user clicks on the Apply button
 
-      #---Late Application Approval ---
-
+    # --- ENTS Core : approval by a second staff user ---
     And the user logs out of the application and logs back in with different login id "agr2318" to approve the application
     When the user clicks on the "View Detail" button in the Transfer Out section
     Then the user approves the late application successfully
+    And the user switches to the Inet Application
