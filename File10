@@ -1,353 +1,1069 @@
-package stepdefinitions.Staff;
+// ===================================================================================================================================
+// File          : TC_29_ENTS.java
+// Package       : stepdefinitions.ENTS
+// Description   : ENTS Core staff steps for TC_29_ENTS: a transfer is submitted in the iNet portal (TC_01_ENTS steps), then
+//                 one staff user captures it in the ENTS Core application and a second staff user approves it.
+//
+//                 Steps in this file (14):
+//                   1.  the user logs into the ENTS core application as {string}
+//                   2.  the user enters the herd ID and clicks on search
+//                   3.  the user clicks on the scheme year {string}
+//                   4.  the user clicks on menu option {string}
+//                   5.  the submitted transfer application should be displayed
+//                   6.  the user clicks on the {string} button in the Transfer Out section
+//                   7.  the user completes the Supporting Documentation section for {string}
+//                   8.  the user completes the Transferor Details section-Stage 2
+//                   9.  the user completes the Transferee Details section-Stage 3
+//                   10. the user completes the Add Entitlements section-Stage 4
+//                   11. the user clicks on the Apply button
+//                   12. the user logs out of the application and logs back in with different login id {string} to approve the application
+//                   13. the user approves the late application successfully
+//                   14. the user switches to the Inet Application
+//
+//                 Reused steps (defined elsewhere, bound automatically by Cucumber):
+//                   "the agent user is on the login page"                             -> TC_03.java
+//                   "the individual logs in as transferor {string}"                   -> TC_08_ENTS.java
+//                   "the agent opens the {string} application"                        -> TC_03.java
+//                   "the agent should land on the BISS Home page"                     -> TC_03.java
+//                   "the agent navigates to the {string} and {string} Left Menu Link" -> TC_03.java
+//                   "the agent switches to the {string} tab on the My Client(s) page" -> TC_06.java
+//                   transfer create / upload / send / key / submitted steps           -> TC_01_ENTS.java
+//                   "the ETF partner completes the transferee acceptance flow"        -> TC_07_ENTS.java
+//
+//                 Where the herds come from: steps 2, 5 and 12 read the transferor and transferee herd of the transfer
+//                 created in the same section (EntsTestData.currentPair()). The create step fills that pair only when its
+//                 table uses the tokens {transferor.herd} / {transferee.herd} / {transferee.name}, so keep the tokens in
+//                 TC_29_ENTS.feature. With herd numbers typed in the table the staff steps have no pair to read.
+//
+//                 Playwright edition (09-12-2026, from the Selenium ENTS_Core_StaffSteps):
+//                   Selenium                                                   Playwright
+//                   ConfigManager.get("staffEntsCoreUrl") + iPerformStaffLogin ->  loginToEntsCore: cookies cleared, staff login page
+//                                                                                  opened (staffUrl), username, TD:Password, data
+//                                                                                  protection box, Login, ENTS Core Application
+//                   TC_01_ENTS.iTransferorHerd / iTransfereeHerd               ->  EntsTestData.currentPair() (the Playwright
+//                                                                                  TC_01_ENTS has no such fields)
+//                   herd without End Date: the click never ran (the list       ->  the first row without an End Date is clicked when
+//                   size was compared the wrong way round)                         the search shows a result list
+//                   click on every document checkbox (a ticked box was         ->  a box is ticked only when it is not ticked yet,
+//                   unticked again)                                                and the tick is checked afterwards (ensureChecked)
+//                   JavaScript click on the BISS Checks box without reading    ->  same JavaScript click, only when the box is not
+//                   its state                                                      ticked yet
+//                   Thread.sleep(3000) before Save                             ->  the page is given time to finish loading (settle),
+//                                                                                  then Save must be enabled (WAITCLICKABLE)
+//                   "Apply clickable" wait used the Save XPath                 ->  waits for the Apply button
+//                   dateReceived column name passed with a trailing space      ->  passed without it
+//                   scheme year 2026 typed in the re-login step                ->  the year and menu option of steps 3 and 4 are
+//                                                                                  remembered and used again
+//                   getDriver().quit() + launchBrowser with a typed SIT URL    ->  cookies cleared and Hooks.iUrl opened in the
+//                                                                                  same browser (step 14)
+//                   Inheritance decided by the step text only                  ->  the transfer type really used by the create step
+//                                                                                  (TC_01_ENTS.iLastTransferType: a leased
+//                                                                                  entitlements fallback can change it), the step
+//                                                                                  text when no type was recorded
+//                   iSearchButton, iENTSCoreApplicationLink,                   ->  iStaffSearchBtn, iENTSLink, iAppMenuLogoutButton,
+//                   iSignOutApplication, iAppSearchBar (staff page)                iAuthorizedApplicationSearchBar - the same elements,
+//                                                                                  keys already in the Playwright repository
+//                   Every step checks its Object Repository keys before the first click (EntsSupport.requireKeys).
+//
+//                 Not checked on screen yet (written from the Selenium code and Object Repository, no DOM was supplied):
+//                 the result list branch of step 2, the Manage Tags panel of step 7 and the wait between two stages
+//                 (waitForNextStage). The log lines start with [ENTS-CORE].
+//
+//                 Settings (application.properties, all optional):
+//                   ents.core.page.seconds   - wait for an ENTS Core page or list (default 20)
+//                   ents.core.stage.seconds  - wait for the next data capture stage after Next (default 10, 0 = no wait)
+//                   ents.core.settle.seconds - wait for the page to finish loading after Save / Apply (default 10, 0 = no wait)
+//
+// Author        : Aniket Pathare | aniket.pathare@government.ie
+// Date Created  : 09-12-2026
+// ===================================================================================================================================
 
+package stepdefinitions.ENTS;
+
+import com.microsoft.playwright.Locator;
+import com.microsoft.playwright.Page;
+import com.microsoft.playwright.PlaywrightException;
+import com.microsoft.playwright.options.LoadState;
+import com.microsoft.playwright.options.WaitForSelectorState;
 import commonFunctions.CommonFunctions;
-import dev.failsafe.internal.util.Assert;
-import io.cucumber.core.internal.com.fasterxml.jackson.databind.ObjectReader;
+import commonFunctions.UiHelpers;
 import io.cucumber.java.en.And;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
 import org.junit.jupiter.api.Assertions;
-import org.openqa.selenium.By;
-import org.openqa.selenium.JavascriptExecutor;
-import org.openqa.selenium.WebElement;
-import org.openqa.selenium.support.ui.ExpectedConditions;
-import org.openqa.selenium.support.ui.WebDriverWait;
-import stepdefinitions.ENTS.TC_01_ENTS;
+import stepdefinitions.Hooks;
 import utilities.ConfigManager;
+import utilities.EntsTestData;
+import utilities.ExcelUtilities;
 import utilities.ObjReader;
-import utilities.ObjectRepositoryExtractor;
-import utilities.WaitStrategy;
 
-import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.util.List;
+import java.util.Locale;
 import java.util.logging.Logger;
 
-import static commonFunctions.CommonFunctions.*;
-import static stepdefinitions.Staff.StaffSteps.iPerformStaffLogin;
+import static commonFunctions.CommonFunctions.iAction;
+import static stepdefinitions.ENTS.EntsSession.PROBE_SECONDS;
+import static stepdefinitions.ENTS.EntsSession.countOf;
+import static stepdefinitions.ENTS.EntsSession.isVisible;
+import static stepdefinitions.ENTS.EntsSession.pause;
+import static stepdefinitions.ENTS.EntsSession.xp;
+
+public class TC_29_ENTS
+{
+    private static final Logger log = Logger.getLogger(TC_29_ENTS.class.getName());
+
+    // Application typed into the Authorised Applications search box before the ENTS Core link is clicked
+    private static final String ENTS_CORE_APPLICATION_NAME = "ENTS Core Application";
+
+    // Note typed on every data capture stage (same text as Selenium)
+    private static final String STAGE_NOTES = "All Supporting doc have been verified";
+
+    // Document tag ticked for an Inheritance transfer (same text as Selenium)
+    private static final String INHERITANCE_TAG = "Inheritance Beneficiary List";
+
+    // Status a transfer submitted from iNet must have in the Transfers Out list
+    private static final String EXPECTED_STATUS = "Received";
+
+    // Heading shown on the approval screen once BISS Checks is ticked (the XPath was in the Selenium step, not in its repository)
+    private static final String VALIDATIONS_HEADING_XPATH = "//h2[normalize-space()='Validations and Overrides']";
+
+    // Config sheet columns tried for the staff login address (same list as TC_15_ENTS.staffUrl)
+    private static final String[] STAFF_URL_COLUMNS = { "StaffURL", "Staff URL", "Staff_URL", "StaffUrl" };
+
+    // Scheme year and menu option clicked by steps 3 and 4 - step 12 opens the same year and menu for the approver
+    private static String iSchemeYearInUse = "";
+    private static String iMenuOptionInUse = "";
 
 
-public class ENTS_Core_StaffSteps {
+    // ===================================================================================================================================
+    //  ENTS CORE - login, herd search, navigation
+    // ===================================================================================================================================
 
-    private static final Logger log = Logger.getLogger(ENTS_Core_StaffSteps.class.getName());
-    WebDriverWait wait;
+    // ***************************************************************************************************************************************************************************************
+    // Step          : the user logs into the ENTS core application as {string}
+    // Description   : Opens the staff login page, logs in (username, TD:Password, data protection box, Login) and opens
+    //                 "ENTS Core Application" on the Authorised Applications page (loginToEntsCore).
+    //                 Run it after "the transfer should be submitted successfully", which logs the agent out.
+    // Parameters    : pUsername (String) - staff login, e.g. the data capture user. A TD: reference also works.
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    @When("the user logs into the ENTS core application as {string}")
+    public void theUserLogsIntoTheEntsCoreApplicationAs(String pUsername)
+    {
+        String iUsername = loginValue(pUsername);
+        log.info("[STEP] When the user logs into the ENTS core application as " + iUsername);
 
-    @And("the user logs into the ENTS core application as {string}")
-    public void userLogsIntoTheENTSCoreApp(String staffUserName1) {
-        WebDriverWait wait= new WebDriverWait(getDriver(), Duration.ofSeconds(30));
-
-        log.info("[STEP] When the staff user logs into the ENTS core application");
-        getDriver().navigate().to(ConfigManager.get("staffEntsCoreUrl"));
-        iPerformStaffLogin(staffUserName1);
-        String searchField= ObjReader.getLocator("iAppSearchBar");
-        WaitStrategy.VISIBLE.applyAndGet(wait,getDriver(),By.xpath(searchField),"Search field is present");
-
-        iAction("TEXTBOX", "XPATH", ObjReader.getLocator("iAppSearchBar"), "ENTS Core Application");
-
-        iAction("CLICK", "XPATH", ObjReader.getLocator("iENTSCoreApplicationLink"), null);
-
+        loginToEntsCore(iUsername, "the user logs into the ENTS core application");
     }
 
+
+    // ***************************************************************************************************************************************************************************************
+    // Step          : the user enters the herd ID and clicks on search
+    // Description   : Searches the TRANSFEROR herd of the transfer created in this section and waits for its landing
+    //                 page (searchTransferorHerd).
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
     @And("the user enters the herd ID and clicks on search")
-    public void userEntersTheHerdIdAndClickOnSearch() {
+    public void theUserEntersTheHerdIdAndClicksOnSearch()
+    {
+        log.info("[STEP] And the user enters the herd ID and clicks on search");
 
-        String herdId = TC_01_ENTS.iTransferorHerd;
-
-        By landingPage= By.xpath(ObjReader.getLocator("iEntsLangingPage"));
-        By resultTable= By.xpath(ObjReader.getLocator("iHerdSearchResults"));
-        By herdWithoutEndDate= By.xpath(ObjReader.getLocator("iHerdWithoutEndDate"));
-        iAction("TEXTBOX", "XPATH", ObjReader.getLocator("iSearchField"), herdId);
-  iAction("CLICK", "XPATH", ObjReader.getLocator("iSearchButton"), "");
-
-  By pageAfterSearch= getWait().until(driver->{
-
-      if(ExpectedConditions.visibilityOfElementLocated(landingPage).apply(getDriver())!=null){
-          return landingPage;
-      }
-
-      if(ExpectedConditions.visibilityOfElementLocated(resultTable).apply(getDriver())!=null && ExpectedConditions.elementToBeClickable(herdWithoutEndDate).apply(getDriver())!=null){
-          return resultTable;
-      }
-      return null;
-
-        });
-
-  if (herdWithoutEndDate.equals(pageAfterSearch)){
-      selectHerdWithoutEndDate();
-      getWait().until(ExpectedConditions.visibilityOfElementLocated(landingPage));
-  }
-  log.info("User landed on summary Page");
-  }
+        searchTransferorHerd("the user enters the herd ID and clicks on search");
+    }
 
 
+    // ***************************************************************************************************************************************************************************************
+    // Step          : the user clicks on the scheme year {string}
+    // Description   : Clicks the scheme year in the ENTS Core menu and remembers it for the approver's login (step 12).
+    // Parameters    : pYear (String) - scheme year, e.g. "2026"
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    @When("the user clicks on the scheme year {string}")
+    public void theUserClicksOnTheSchemeYear(String pYear)
+    {
+        log.info("[STEP] When the user clicks on the scheme year " + pYear);
+
+        clickSchemeYear(pYear, "the user clicks on the scheme year");
+    }
 
 
-//        getWait().until(ExpectedConditions.or(ExpectedConditions.visibilityOfElementLocated(resultTable),ExpectedConditions.visibilityOfElementLocated(landingPage)));
-//        if(getDriver().findElements(resultTable).stream().anyMatch((WebElement::isDisplayed))){
-//            selectHerdWithoutEndDate();
-//        }else{
-//
-//            log.info("User landed directly on ENTS Summary Page");
-//
-//
-//        }
-//
-//    }
-//
-////        try{
-//        iAction("TEXTBOX", "XPATH", ObjReader.getLocator("iSearchField"), herdId);
-//        iAction("CLICK", "XPATH", ObjReader.getLocator("iSearchButton"), "");
-//
-//            //CASE 1:
-//            //if next page is loaded directly
-//            if (CommonFunctions.isElementDisplayed(By.xpath(ObjReader.getLocator("iEntsLangingPage")), "landingPage")) {
-//
-//                log.info("User landed directly to ENTS summary Page");
-//            //CASE 2:
-//                //if multiple herd records are displayed in the table below
-//            } else if (CommonFunctions.isElementDisplayed(By.xpath(ObjReader.getLocator("iHerdSearchResults")), "herdSearchResultTable")) {
-//                log.info("Multiple herd records are displayed");
-//                //if yes then click on the Owner Id link without the end date
-//                selectHerdWithoutEndDate();
-//
-//            }else{
-//
-//                throw new Exception("Expected herd details page or herd results table was not displayed");
-//            }
-//        } catch(Exception e){
-//            throw new RuntimeException("Failed while searching for herd id in ENTS core", e);
-//        }
-//
-//    }
+    // ***************************************************************************************************************************************************************************************
+    // Step          : the user clicks on menu option {string}
+    // Description   : Clicks a tab of the scheme year, e.g. "Transfers", and remembers it for the approver's login (step 12).
+    // Parameters    : pOption (String) - text of the tab
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    @And("the user clicks on menu option {string}")
+    public void theUserClicksOnMenuOption(String pOption)
+    {
+        log.info("[STEP] And the user clicks on menu option " + pOption);
 
-    public void selectHerdWithoutEndDate() {
+        clickMenuOption(pOption, "the user clicks on menu option");
+    }
 
 
-        try {
+    // ===================================================================================================================================
+    //  ENTS CORE - the submitted transfer
+    // ===================================================================================================================================
 
-            String herdWithoutEndDate = ObjReader.getLocator("iHerdWithoutEndDate");
-            iAction("SCROLLTOELEMENT", "XPATH", herdWithoutEndDate, "");
-            log.info("Herd record without End Date Selected");
-            iAction("CLICK", "XPATH", herdWithoutEndDate, "");
+    // ***************************************************************************************************************************************************************************************
+    // Step          : the submitted transfer application should be displayed
+    // Description   : Reads the first row of the Transfers Out list and checks three cells, as Selenium did:
+    //                   Transferee    = transferee herd of this section (the "(number)" after the herd is ignored)
+    //                   Date Received = contains today's date (dd/MM/yyyy, date of the machine that runs the test)
+    //                   Status        = Received
+    //                 The list is given ents.core.page.seconds to show the transferee, because the row can arrive a
+    //                 moment after the tab opens. All three values are logged before the checks.
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    @Then("the submitted transfer application should be displayed")
+    public void theSubmittedTransferApplicationShouldBeDisplayed()
+    {
+        log.info("[STEP] Then the submitted transfer application should be displayed");
+        EntsSupport.requireKeys("the submitted transfer application should be displayed", "iFirstTransferRowColumn");
 
+        String iExpectedTransferee = transferHerd(false);
+        String iToday              = LocalDate.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+        String iTransfereeCell     = firstTransferRowCell("transferee");
+
+        // Wait until the first row is the transfer of this section (or the time is up - the checks below then report it)
+        String iTransferee = "";
+        long   iDeadline   = System.currentTimeMillis() + pageSeconds() * 1000L;
+        while (true)
+        {
+            iTransferee = cellText(iTransfereeCell).replaceAll("\\s*\\(\\d+\\)", "").trim();
+            if (iTransferee.equalsIgnoreCase(iExpectedTransferee) || System.currentTimeMillis() > iDeadline)
+            {
+                break;
+            }
+            pause(500);
         }
-        catch(Exception e){
-            throw new RuntimeException("Unable to select herd without  End Date", e);
+
+        String iDateReceived = cellText(firstTransferRowCell("dateReceived"));
+        String iStatus       = cellText(firstTransferRowCell("appStatusDesc"));
+        log.info("[ENTS-CORE] First Transfers Out row | Transferee='" + iTransferee + "' | Date Received='" + iDateReceived
+                + "' | Status='" + iStatus + "' | expected transferee " + iExpectedTransferee + ", date " + iToday + ", status " + EXPECTED_STATUS);
+
+        Assertions.assertTrue(iTransferee.equalsIgnoreCase(iExpectedTransferee),
+                "First Transfers Out row of herd " + transferHerd(true) + ": transferee is '" + iTransferee + "', expected " + iExpectedTransferee + ".");
+        Assertions.assertTrue(iDateReceived.contains(iToday),
+                "First Transfers Out row: Date Received is '" + iDateReceived + "', expected today's date " + iToday + ".");
+        Assertions.assertEquals(EXPECTED_STATUS, iStatus, "First Transfers Out row: status of the transfer application.");
+    }
+
+
+    // ***************************************************************************************************************************************************************************************
+    // Step          : the user clicks on the {string} button in the Transfer Out section
+    // Description   : Clicks a button in the first row of the Transfers Out list, e.g. "Begin Data Capture" (data capture
+    //                 user) or "View Detail" (approver). The button must be enabled (WAITCLICKABLE).
+    // Parameters    : pButton (String) - text of the button
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    @And("the user clicks on the {string} button in the Transfer Out section")
+    public void theUserClicksOnTheButtonInTheTransferOutSection(String pButton)
+    {
+        log.info("[STEP] And the user clicks on the " + pButton + " button in the Transfer Out section");
+        EntsSupport.requireKeys("the user clicks on the button in the Transfer Out section", "iTransferActionButton");
+
+        String iButton = ObjReader.getLocator("iTransferActionButton").replace("%s", pButton.trim());
+        iAction("WAITCLICKABLE", "XPATH", iButton, null);
+        iAction("CLICK",         "XPATH", iButton, null);
+    }
+
+
+    // ===================================================================================================================================
+    //  ENTS CORE - data capture (stages 1 to 4)
+    // ===================================================================================================================================
+
+    // ***************************************************************************************************************************************************************************************
+    // Step          : the user completes the Supporting Documentation section for {string}
+    // Description   : Stage 1 of the data capture:
+    //                   - ticks every document in the Add To Transfer column (a document already ticked is left alone)
+    //                   - Inheritance only: opens Manage Tags and ticks "Inheritance Beneficiary List"
+    //                   - selects "All Supporting documents have been associated with this transfer application"
+    //                   - types the note and clicks Next
+    //                 Inheritance = the transfer type really used by the create step contains "inheritance"
+    //                 (TC_01_ENTS.iLastTransferType). The step text decides only when no type was recorded.
+    // Parameters    : pTransferType (String) - transfer type of the section, e.g. "Gift of Entitlements", "Inheritance"
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    @And("the user completes the Supporting Documentation section for {string}")
+    public void theUserCompletesTheSupportingDocumentationSectionFor(String pTransferType)
+    {
+        log.info("[STEP] And the user completes the Supporting Documentation section for " + pTransferType);
+        EntsSupport.requireKeys("the user completes the Supporting Documentation section",
+                "iDocumentCheckboxes", "iAreSupportingDocumentsRequired", "iEntsNotes", "iEntsNextButton");
+
+        // Documents of the transfer
+        String iDocuments = ObjReader.getLocator("iDocumentCheckboxes");
+        iAction("WAITVISIBLE", "XPATH", iDocuments, null);
+        int iCount = countOf(iDocuments);
+        log.info("[ENTS-CORE] Supporting Documentation: " + iCount + " document(s) to add to the transfer.");
+        for (int i = 1; i <= iCount; i++)
+        {
+            ensureChecked("(" + iDocuments + ")[" + i + "]", "document " + i + " of " + iCount, false);
+        }
+
+        // Inheritance: the beneficiary list tag
+        String iStepType   = pTransferType == null ? "" : pTransferType.trim();
+        String iActualType = TC_01_ENTS.iLastTransferType == null || TC_01_ENTS.iLastTransferType.trim().isEmpty()
+                ? iStepType : TC_01_ENTS.iLastTransferType.trim();
+        if (!iActualType.equalsIgnoreCase(iStepType))
+        {
+            log.info("[ENTS-CORE] The step names '" + iStepType + "', the transfer was created as '" + iActualType + "' - the created type is used.");
+        }
+        if (iActualType.toLowerCase(Locale.ROOT).contains("inheritance"))
+        {
+            EntsSupport.requireKeys("the user completes the Supporting Documentation section (Inheritance)", "iManageTags", "iDocumentTag");
+
+            String iManageTags = ObjReader.getLocator("iManageTags");
+            iAction("WAITVISIBLE", "XPATH", iManageTags, null);
+            if ("true".equalsIgnoreCase(xp(iManageTags).first().getAttribute("aria-expanded")))
+            {
+                log.info("[ENTS-CORE] Manage Tags is already open.");
+            }
+            else
+            {
+                iAction("CLICK", "XPATH", iManageTags, null);
+            }
+            ensureChecked(ObjReader.getLocator("iDocumentTag").replace("%s", INHERITANCE_TAG), "tag '" + INHERITANCE_TAG + "'", false);
+        }
+
+        ensureChecked(ObjReader.getLocator("iAreSupportingDocumentsRequired"), "All Supporting documents have been associated", false);
+
+        enterStageNotes();
+        clickNextStage("Supporting Documentation (Stage 1)");
+    }
+
+
+    // ***************************************************************************************************************************************************************************************
+    // Step          : the user completes the Transferor Details section-Stage 2
+    // Description   : Stage 2: answers Yes to "transferor signature signed by the transferor" and to "witness signed the
+    //                 document", types the note and clicks Next.
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    @And("the user completes the Transferor Details section-Stage 2")
+    public void theUserCompletesTheTransferorDetailsSectionStage2()
+    {
+        log.info("[STEP] And the user completes the Transferor Details section-Stage 2");
+        EntsSupport.requireKeys("the user completes the Transferor Details section-Stage 2",
+                "iIsTransferorSignatureSignedByTheTransferor", "iHasTheWitnessSignedTheDocument", "iEntsNotes", "iEntsNextButton");
+
+        ensureChecked(ObjReader.getLocator("iIsTransferorSignatureSignedByTheTransferor"), "Transferor signature signed by the transferor = Yes", false);
+        ensureChecked(ObjReader.getLocator("iHasTheWitnessSignedTheDocument"),             "Witness signed the document = Yes",                   false);
+
+        enterStageNotes();
+        clickNextStage("Transferor Details (Stage 2)");
+    }
+
+
+    // ***************************************************************************************************************************************************************************************
+    // Step          : the user completes the Transferee Details section-Stage 3
+    // Description   : Stage 3: types the note and clicks Next.
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    @And("the user completes the Transferee Details section-Stage 3")
+    public void theUserCompletesTheTransfereeDetailsSectionStage3()
+    {
+        log.info("[STEP] And the user completes the Transferee Details section-Stage 3");
+        EntsSupport.requireKeys("the user completes the Transferee Details section-Stage 3", "iEntsNotes", "iEntsNextButton");
+
+        enterStageNotes();
+        clickNextStage("Transferee Details (Stage 3)");
+    }
+
+
+    // ***************************************************************************************************************************************************************************************
+    // Step          : the user completes the Add Entitlements section-Stage 4
+    // Description   : Stage 4: types the note, clicks Save and waits until the Apply button can be clicked.
+    //                 Save must be enabled: a disabled Save fails the step here instead of being clicked by JavaScript.
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    @And("the user completes the Add Entitlements section-Stage 4")
+    public void theUserCompletesTheAddEntitlementsSectionStage4()
+    {
+        log.info("[STEP] And the user completes the Add Entitlements section-Stage 4");
+        EntsSupport.requireKeys("the user completes the Add Entitlements section-Stage 4", "iEntsNotes", "iTransferSaveButton", "iTransferApplyButton");
+
+        enterStageNotes();
+        saveTransfer("Add Entitlements (Stage 4)");
+    }
+
+
+    // ***************************************************************************************************************************************************************************************
+    // Step          : the user clicks on the Apply button
+    // Description   : Clicks Apply and gives the page time to finish, so the next step does not log out while the
+    //                 application is still being applied.
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    @And("the user clicks on the Apply button")
+    public void theUserClicksOnTheApplyButton()
+    {
+        log.info("[STEP] And the user clicks on the Apply button");
+        EntsSupport.requireKeys("the user clicks on the Apply button", "iTransferApplyButton");
+
+        applyTransfer("Data capture");
+    }
+
+
+    // ===================================================================================================================================
+    //  ENTS CORE - approval by a second staff user
+    // ===================================================================================================================================
+
+    // ***************************************************************************************************************************************************************************************
+    // Step          : the user logs out of the application and logs back in with different login id {string} to approve the application
+    // Description   : Logs the data capture user out of ENTS Core, logs in as the approver, opens ENTS Core, searches the
+    //                 same transferor herd and opens the scheme year and menu option used by steps 3 and 4.
+    //                 When those steps did not run: ents.scheme.year (or the current year) and "Transfers".
+    // Parameters    : pUsername (String) - staff login of the approver. A TD: reference also works.
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    @When("the user logs out of the application and logs back in with different login id {string} to approve the application")
+    public void theUserLogsOutAndLogsBackInToApproveTheApplication(String pUsername)
+    {
+        String iUsername = loginValue(pUsername);
+        String iStep     = "the user logs out of the application and logs back in to approve the application";
+        log.info("[STEP] When the user logs out of the application and logs back in with different login id " + iUsername + " to approve the application");
+
+        logoutOfEntsCore(iStep);
+        loginToEntsCore(iUsername, iStep);
+        searchTransferorHerd(iStep);
+
+        String iYear = iSchemeYearInUse;
+        if (iYear.isEmpty())
+        {
+            iYear = ConfigManager.getOrDefault("ents.scheme.year", "").trim();
+        }
+        if (iYear.isEmpty())
+        {
+            iYear = String.valueOf(LocalDate.now().getYear());
+        }
+        clickSchemeYear(iYear, iStep);
+        clickMenuOption(iMenuOptionInUse.isEmpty() ? "Transfers" : iMenuOptionInUse, iStep);
+    }
+
+
+    // ***************************************************************************************************************************************************************************************
+    // Step          : the user approves the late application successfully
+    // Description   : On the detail screen of the transfer (opened with "View Detail"):
+    //                   - ticks BISS Checks (JavaScript click, as Selenium; only when it is not ticked yet)
+    //                   - waits for "Validations and Overrides" and ticks every box under it that is not ticked
+    //                   - Save, then Apply (both must be enabled)
+    //                   - logs out of ENTS Core
+    //                 Kept from Selenium ON PURPOSE (one-to-one): the step checks no message or status after Apply.
+    //                 It fails only when a box cannot be ticked or Save / Apply cannot be clicked.
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    @Then("the user approves the late application successfully")
+    public void theUserApprovesTheLateApplicationSuccessfully()
+    {
+        String iStep = "the user approves the late application successfully";
+        log.info("[STEP] Then the user approves the late application successfully");
+        EntsSupport.requireKeys(iStep, "iBISSCheckbox", "iValidationCheckboxes", "iTransferSaveButton", "iTransferApplyButton");
+
+        ensureChecked(ObjReader.getLocator("iBISSCheckbox"), "BISS Checks", true);
+
+        iAction("WAITVISIBLE", "XPATH", VALIDATIONS_HEADING_XPATH, null);
+        String iValidations = ObjReader.getLocator("iValidationCheckboxes");
+        isVisible(iValidations, PROBE_SECONDS);
+        int iCount = countOf(iValidations);
+        if (iCount == 0)
+        {
+            log.warning("[ENTS-CORE] No box found under 'Validations and Overrides' - nothing to tick (check iValidationCheckboxes if the screen shows some).");
+        }
+        for (int i = 1; i <= iCount; i++)
+        {
+            ensureChecked("(" + iValidations + ")[" + i + "]", "validation / override " + i + " of " + iCount, true);
+        }
+
+        saveTransfer("Approval");
+        applyTransfer("Approval");
+        log.info("[ENTS-CORE] Approval saved and applied for the transfer " + transferHerd(true) + " -> " + transferHerd(false) + ".");
+
+        logoutOfEntsCore(iStep);
+    }
+
+
+    // ***************************************************************************************************************************************************************************************
+    // Step          : the user switches to the Inet Application
+    // Description   : Back to the iNet portal for the next section: the cookies are cleared and the base URL of the run
+    //                 (Hooks.iUrl) is opened in the same browser. Selenium closed the browser and started a new one on
+    //                 a SIT address typed in the code.
+    //                 Needed before the next agent login: without it the agent login would be typed on the staff login
+    //                 page, which has the same username box.
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    @And("the user switches to the Inet Application")
+    public void theUserSwitchesToTheInetApplication()
+    {
+        log.info("[STEP] And the user switches to the Inet Application");
+
+        if (Hooks.iUrl == null || Hooks.iUrl.trim().isEmpty())
+        {
+            throw new IllegalStateException("[ENTS-CORE] The base URL of the run is empty (Hooks.iUrl) - the iNet portal cannot be opened.");
+        }
+        UiHelpers.clearCookies();
+        UiHelpers.navigateTo(Hooks.iUrl);
+        EntsTestData.setLoggedInUser("");
+        log.info("[ENTS-CORE] iNet portal opened: " + Hooks.iUrl);
+    }
+
+
+    // ===================================================================================================================================
+    //  HELPERS - login, logout, search, navigation
+    // ===================================================================================================================================
+
+    // ***************************************************************************************************************************************************************************************
+    // Function Name : loginToEntsCore
+    // Description   : Staff login and the ENTS Core application, for steps 1 and 12:
+    //                   cookies cleared -> staff login page -> username -> TD:Password -> data protection box -> Login
+    //                   -> Authorised Applications: "ENTS Core Application" typed in the search box when the box is shown
+    //                   -> ENTS Core Application link
+    //                 Same login as TC_15_ENTS "the staff user logs into ENTSCore as {string}".
+    // Parameters    : pUsername (String) - staff login | pStep (String) - step text for the key check message
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    private static void loginToEntsCore(String pUsername, String pStep)
+    {
+        EntsSupport.requireKeys(pStep, "iUsernametxtbox", "iPasswordtxtbox", "iStaffDataProtectionCheckbox", "iLoginbtn", "iENTSLink");
+
+        String iStaffUrl = staffUrl();
+        UiHelpers.clearCookies();
+        UiHelpers.navigateTo(iStaffUrl);
+
+        iAction("TEXTBOX", "XPATH", ObjReader.getLocator("iUsernametxtbox"), pUsername);
+        iAction("TEXTBOX", "XPATH", ObjReader.getLocator("iPasswordtxtbox"), "TD:Password");
+        iAction("CLICK",   "XPATH", ObjReader.getLocator("iStaffDataProtectionCheckbox"), null);
+        iAction("CLICK",   "XPATH", ObjReader.getLocator("iLoginbtn"), null);
+
+        // Authorised Applications page: filter the list when the search box is there, then open ENTS Core
+        String iEntsLink = ObjReader.getLocator("iENTSLink");
+        if (ObjReader.containsKey("iAuthorizedApplicationSearchBar"))
+        {
+            String iSearchBar = ObjReader.getLocator("iAuthorizedApplicationSearchBar");
+            isVisible(iSearchBar + " | " + iEntsLink, pageSeconds());
+            if (isVisible(iSearchBar, 1))
+            {
+                iAction("CLICK",   "XPATH", iSearchBar, null);
+                iAction("TEXTBOX", "XPATH", iSearchBar, ENTS_CORE_APPLICATION_NAME);
+            }
+        }
+        iAction("CLICK", "XPATH", iEntsLink, null);
+
+        EntsTestData.setLoggedInUser(pUsername);
+        log.info("[ENTS-CORE] Staff user " + pUsername + " logged in and the ENTS Core application opened.");
+    }
+
+
+    // ***************************************************************************************************************************************************************************************
+    // Function Name : logoutOfEntsCore
+    // Description   : Logout in the ENTS Core menu, then the Log out button of the portal, when they are on screen.
+    //                 The cookies are cleared afterwards in every case, so the next login always starts clean; a logout
+    //                 link that is missing is logged and does not fail the step.
+    // Parameters    : pStep (String) - step text for the key check message
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    private static void logoutOfEntsCore(String pStep)
+    {
+        EntsSupport.requireKeys(pStep, "iLogoutFromTheApplication", "iAppMenuLogoutButton");
+
+        String iUser = EntsTestData.loggedInUser();
+        try
+        {
+            String iLogout = ObjReader.getLocator("iLogoutFromTheApplication");
+            if (isVisible(iLogout, PROBE_SECONDS))
+            {
+                iAction("CLICK", "XPATH", iLogout, null);
+
+                String iSignOut = ObjReader.getLocator("iAppMenuLogoutButton");
+                if (isVisible(iSignOut, PROBE_SECONDS))
+                {
+                    iAction("CLICK", "XPATH", iSignOut, null);
+                }
+                log.info("[ENTS-CORE] " + iUser + " logged out of ENTS Core.");
+            }
+            else
+            {
+                log.info("[ENTS-CORE] Logout link not on screen - only the cookies are cleared.");
+            }
+        }
+        catch (RuntimeException iLogoutError)
+        {
+            log.warning("[ENTS-CORE] Logout on screen failed (" + iLogoutError.getMessage() + ") - the cookies are cleared instead.");
+        }
+
+        UiHelpers.clearCookies();
+        EntsTestData.setLoggedInUser("");
+    }
+
+
+    // ***************************************************************************************************************************************************************************************
+    // Function Name : searchTransferorHerd
+    // Description   : Types the transferor herd in the ENTS Core herd box, clicks Search and waits for one of two pages:
+    //                   - the landing page of the herd (Summary menu entry): nothing more to do
+    //                   - a result list: the first row WITHOUT an End Date is opened, then the landing page must show
+    //                 Selenium meant to do the same, but its click on the row never ran.
+    // Parameters    : pStep (String) - step text for the key check message
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    private static void searchTransferorHerd(String pStep)
+    {
+        EntsSupport.requireKeys(pStep, "iSearchField", "iStaffSearchBtn", "iEntsLangingPage", "iHerdWithoutEndDate");
+
+        String iHerd    = transferHerd(true);
+        String iLanding = ObjReader.getLocator("iEntsLangingPage");
+        String iOpenRow = ObjReader.getLocator("iHerdWithoutEndDate");
+        int    iSeconds = pageSeconds();
+
+        iAction("TEXTBOX", "XPATH", ObjReader.getLocator("iSearchField"), iHerd);
+        iAction("CLICK",   "XPATH", ObjReader.getLocator("iStaffSearchBtn"), null);
+
+        if (!isVisible(iLanding + " | " + iOpenRow, iSeconds))
+        {
+            throw new IllegalStateException("[ENTS-CORE] Search for herd " + iHerd + " (staff user " + EntsTestData.loggedInUser()
+                    + "): neither the landing page of the herd nor a result row without an End Date showed within " + iSeconds
+                    + " s (ents.core.page.seconds). Check the herd in ENTS Core, and the keys iEntsLangingPage / iHerdWithoutEndDate.");
+        }
+
+        if (isVisible(iOpenRow, 1))
+        {
+            log.info("[ENTS-CORE] Search for " + iHerd + " shows a result list - " + countOf(iOpenRow) + " row(s) without an End Date, opening the first.");
+            iAction("CLICK", "XPATH", "(" + iOpenRow + ")[1]", null);
+
+            if (!isVisible(iLanding, iSeconds))
+            {
+                throw new IllegalStateException("[ENTS-CORE] Herd " + iHerd + ": the landing page did not open within " + iSeconds
+                        + " s after the row without an End Date was clicked.");
+            }
+        }
+        log.info("[ENTS-CORE] Landing page of herd " + iHerd + " is open.");
+    }
+
+
+    // ***************************************************************************************************************************************************************************************
+    // Function Name : clickSchemeYear / clickMenuOption
+    // Description   : Scheme year in the ENTS Core menu (iSchemeYear, YEAR replaced) and a tab of that year (iMenuOption,
+    //                 %s replaced). Both values are remembered for step 12.
+    // Parameters    : pYear / pOption (String) - text on screen | pStep (String) - step text for the key check message
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    private static void clickSchemeYear(String pYear, String pStep)
+    {
+        EntsSupport.requireKeys(pStep, "iSchemeYear");
+
+        String iYear  = pYear == null ? "" : pYear.trim();
+        String iXpath = ObjReader.getLocator("iSchemeYear").replace("YEAR", iYear);
+        iAction("WAITVISIBLE", "XPATH", iXpath, null);
+        iAction("CLICK",       "XPATH", iXpath, null);
+        iSchemeYearInUse = iYear;
+    }
+
+    private static void clickMenuOption(String pOption, String pStep)
+    {
+        EntsSupport.requireKeys(pStep, "iMenuOption");
+
+        String iOption = pOption == null ? "" : pOption.trim();
+        String iXpath  = ObjReader.getLocator("iMenuOption").replace("%s", iOption);
+        iAction("WAITCLICKABLE", "XPATH", iXpath, null);
+        iAction("CLICK",         "XPATH", iXpath, null);
+        iMenuOptionInUse = iOption;
+    }
+
+
+    // ===================================================================================================================================
+    //  HELPERS - transfer row, data capture stages, Save / Apply
+    // ===================================================================================================================================
+
+    // ***************************************************************************************************************************************************************************************
+    // Function Name : transferHerd
+    // Description   : Transferor or transferee herd of the transfer created in this section (EntsTestData.currentPair()).
+    //                 Fails with the reason when there is no pair: the create step did not run, or its table has herd
+    //                 numbers instead of the tokens.
+    // Parameters    : pTransferor (boolean) - true = transferor herd, false = transferee herd
+    // Returns       : String - herd number
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    private static String transferHerd(boolean pTransferor)
+    {
+        EntsTestData.TransferPair iPair = EntsTestData.currentPair();
+        if (iPair == null || iPair.transferor == null || iPair.transferee == null)
+        {
+            throw new IllegalStateException("[ENTS-CORE] No transfer pair to read the herds from. The step \"the agent creates a transfer"
+                    + " application with the following details\" must run first in this section, with the tokens {transferor.herd},"
+                    + " {transferee.herd} and {transferee.name} in its table.");
+        }
+        return pTransferor ? iPair.transferor.herdNumber : iPair.transferee.herdNumber;
+    }
+
+    // Cell of the first Transfers Out row by column name: transferee, dateReceived, appStatusDesc
+    private static String firstTransferRowCell(String pColumn)
+    {
+        return ObjReader.getLocator("iFirstTransferRowColumn").replace("%s", pColumn);
+    }
+
+    // Text of the first match on one line, "" when it is not on the page (never waits, never throws)
+    private static String cellText(String pXpath)
+    {
+        try
+        {
+            if (countOf(pXpath) == 0)
+            {
+                return "";
+            }
+            return xp(pXpath).first().innerText().replaceAll("\\s+", " ").trim();
+        }
+        catch (RuntimeException iChanging)
+        {
+            // the row was redrawn between the count and the read - the caller reads again
+            return "";
         }
     }
 
-   @When("the user clicks on the scheme year {string}")
-   public void userClicksOnTheSchemeYear(String year){
+    // Note of a data capture stage
+    private static void enterStageNotes()
+    {
+        iAction("TEXTBOX", "XPATH", ObjReader.getLocator("iEntsNotes"), STAGE_NOTES);
+    }
 
-        log.info("User clicks on the scheme year: " +year);
-        String schemeYearXpath= ObjReader.getLocator("iSchemeYear").replace("YEAR", year);
-        iAction("CLICK", "XPATH", schemeYearXpath,"");
-   }
+    // Next of a data capture stage (must be enabled), then the wait for the next stage
+    private static void clickNextStage(String pStage)
+    {
+        String iNext = ObjReader.getLocator("iEntsNextButton");
+        iAction("WAITCLICKABLE", "XPATH", iNext, null);
+        iAction("CLICK",         "XPATH", iNext, null);
+        waitForNextStage(pStage);
+    }
 
-   @And("the user clicks on menu option {string}")
-    public void userClicksOnTheOption(String menuOption){
 
-        log.info("User clicks on the option: "+menuOption);
-        String optionTabXpath= ObjReader.getLocator("iMenuOption");
-       optionTabXpath= String.format(optionTabXpath,menuOption);
-       new WebDriverWait(getDriver(), Duration.ofSeconds(30)).until(ExpectedConditions.elementToBeClickable(By.xpath(optionTabXpath)));
-        iAction("CLICK", "XPATH", optionTabXpath,"");
-
-   }
-
-    @Then("the submitted transfer application should be displayed")
-    public void verifySubmittedTransferApplication(){
-        String today= LocalDate.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
-        // Get values from first row
-
-    String actualTransferee= iAction("GETTEXT","XPATH",String.format(ObjReader.getLocator("iFirstTransferRowColumn"), "transferee"),"").replaceAll("\\s*\\(\\d+\\)","").trim();
-    String actualReceivedDate=iAction("GETTEXT","XPATH",String.format(ObjReader.getLocator("iFirstTransferRowColumn"), "dateReceived "),"").trim();
-    String actualStatus=iAction("GETTEXT","XPATH",String.format(ObjReader.getLocator("iFirstTransferRowColumn"), "appStatusDesc"),"").trim();
-    Assertions.assertEquals(TC_01_ENTS.iTransfereeHerd,actualTransferee,"Transferee does not match the Inet submitted application");
-    Assertions.assertTrue(actualReceivedDate.contains((today)),"Expected received date: " +today+" but found: "+ actualReceivedDate);
-    Assertions.assertEquals("Received", actualStatus,"Expected status received but found: " +actualStatus);
-}
-
-@And("the user clicks on the {string} button in the Transfer Out section")
-    public void userClicksOnTheButton(String buttonName){
-    log.info("User clicks on the " +buttonName+ " in the Transfer Out section");
-    String xpath= String.format(ObjReader.getLocator("iTransferActionButton"),buttonName);
-    iAction("CLICK", "XPATH",xpath,"");
-
-}
-
-@And("the user completes the Supporting Documentation section for {string}")
-    public void userCompletesTheSupportingDocumentationSection(String transferType){
-
-        String checkBoxesXpath= ObjReader.getLocator("iDocumentCheckboxes");
-        WebDriverWait wait= new WebDriverWait(getDriver(), Duration.ofSeconds(15));
-        WaitStrategy.VISIBLE.applyAndGet(wait,getDriver(),By.xpath(checkBoxesXpath),"Document Checkbox");
-        int count= getDriver().findElements(By.xpath(checkBoxesXpath)).size();
-        System.out.println(count);
-        for(int i=1;i<=count;i++) {
-            iAction("SCROLLTOELEMENT", "XPATH", checkBoxesXpath, "");
-            iAction("CLICK", "XPATH", "(" + checkBoxesXpath + ")[" + i + "]", "");
-
-        }
-        if(transferType.equalsIgnoreCase("Inheritance")){
-            String tagName= "Inheritance Beneficiary List";
-            String manageTagsXpath= ObjReader.getLocator("iManageTags");
-            iAction("SCROLLTOELEMENT", "XPATH",manageTagsXpath,"");
-            iAction("CLICK", "XPATH",manageTagsXpath,"");
-            String tagXpath= String.format(ObjReader.getLocator("iDocumentTag"),tagName);
-            iAction("SCROLLTOELEMENT", "XPATH", tagXpath,"");
-            iAction("CLICK","XPATH", tagXpath, "");
-
+    // ***************************************************************************************************************************************************************************************
+    // Function Name : waitForNextStage
+    // Description   : Every stage has the same note box and the same Next button, so right after Next the next step could
+    //                 still type into the stage that is closing. This waits until the note box is gone or empty again
+    //                 (= the next stage is on screen), up to ents.core.stage.seconds (default 10).
+    //                 Not a check: when the time is up a warning is logged and the test goes on. If every stage logs that
+    //                 warning, the note is kept from stage to stage - set ents.core.stage.seconds=0 to skip the wait.
+    // Parameters    : pStage (String) - stage just completed, for the log
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    private static void waitForNextStage(String pStage)
+    {
+        int iSeconds = ConfigManager.getInt("ents.core.stage.seconds", 10);
+        if (iSeconds <= 0)
+        {
+            return;
         }
 
-    String radioButtonXpath= ObjReader.getLocator("iAreSupportingDocumentsRequired");
-    WaitStrategy.VISIBLE.applyAndGet(wait,getDriver(),By.xpath(radioButtonXpath),"Radio button for confirming all documents have been attached");
-    iAction("CLICK", "XPATH", radioButtonXpath,"");
-    userEntersTheENTSNotes();
-    userClicksOnNextButton();
-
-
-}
-
-public void userEntersTheENTSNotes(){
-
-        iAction("TEXTBOX", "XPATH", ObjReader.getLocator("iEntsNotes"),"All Supporting doc have been verified");
-}
-
-public void userClicksOnNextButton(){
-    iAction("SCROLLTOELEMENT", "XPATH", ObjReader.getLocator("iEntsNextButton"), "");
-
-    iAction("CLICK", "XPATH", ObjReader.getLocator("iEntsNextButton"),"");
-
-}
-
-@And("the user completes the Transferor Details section-Stage 2")
-    public void userCompletesTheTransferorDetailsSection(){
-
-     iAction("CLICK", "XPATH", ObjReader.getLocator("iIsTransferorSignatureSignedByTheTransferor"),"");
-    iAction("CLICK", "XPATH", ObjReader.getLocator("iHasTheWitnessSignedTheDocument"),"");
-
-    userEntersTheENTSNotes();
-    userClicksOnNextButton();
-
-}
-
-@And("the user completes the Transferee Details section-Stage 3")
-    public void userCompletesTheTransfereeDetailsSection(){
-    userEntersTheENTSNotes();
-    userClicksOnNextButton();
-
-}
-
-@And("the user completes the Add Entitlements section-Stage 4")
-public void userCompletesTheAddEntitlementSection() throws InterruptedException {
-    userEntersTheENTSNotes();
-    clicksOnSaveButton();
-
-}
-
-@And("the user clicks on the Apply button")
-public void userClicksOnTheApplyButton(){
-
-    clicksOnApplyButton();
-}
-
-
-public void clicksOnSaveButton() throws InterruptedException {
-    String xpath= ObjReader.getLocator("iTransferSaveButton");
-    WebDriverWait wait= new WebDriverWait(getDriver(), Duration.ofSeconds(30));
-  //  WaitStrategy.PRESENCE.applyAndGet(wait,getDriver(),By.xpath(xpath),"Save Button presence");
-    iAction("SCROLLTOELEMENT", "XPATH", ObjReader.getLocator("iTransferSaveButton"), "");
-    Thread.sleep(3000);
-
-WaitStrategy.CLICKABLE.applyAndGet(wait,getDriver(),By.xpath(xpath),"Save Button clickable").click();
-String applyXpath=ObjReader.getLocator("iTransferApplyButton");
-    WaitStrategy.CLICKABLE.applyAndGet(wait,getDriver(),By.xpath(xpath),"Apply Button");
-
-
-}
-
-public void clicksOnApplyButton(){
-
-        String xpath= ObjReader.getLocator("iTransferApplyButton");
-        WebDriverWait wait= new WebDriverWait(getDriver(), Duration.ofSeconds(30));
-   // WaitStrategy.CLICKABLE.applyAndGet(wait,getDriver(),By.xpath(xpath),"Apply Button");
-        iAction("CLICK", "XPATH", xpath,"");
-}
-
-@And("the user logs out of the application and logs back in with different login id {string} to approve the application")
-    public void userLogoutAndReLoginsToApproveApplication(String staffUserName){
- wait= new WebDriverWait(getDriver(), Duration.ofSeconds(30));
-
-        String xPathForLogout= ObjReader.getLocator("iLogoutFromTheApplication");
-        String XpathForSignOut=ObjReader.getLocator("iSignOutApplication");
-    WaitStrategy.CLICKABLE.applyAndGet(wait,getDriver(),By.xpath(xPathForLogout),"Logout of the application").click();
-
-    WaitStrategy.CLICKABLE.applyAndGet(wait,getDriver(),By.xpath(XpathForSignOut),"Sign out of the application").click();
-    iPerformStaffLogin(staffUserName);
-    iAction("CLICK", "XPATH", ObjReader.getLocator("iENTSCoreApplicationLink"), null);
-    userEntersTheHerdIdAndClickOnSearch();
-    userClicksOnTheSchemeYear("2026");
-    userClicksOnTheOption("Transfers");
-
-}
-
-@And("the user switches to the Inet Application")
-    public void switchToInetApplication(){
-
-        getDriver().quit();
-        CommonFunctions.launchBrowser("CHROME", "https://biss-inet-ui-biss-sit.apps.services1.agriculture.gov.ie/#/");
-
-
-}
-
-public void userLogsOutOftheENTSCoreApplication(){
-    wait= new WebDriverWait(getDriver(), Duration.ofSeconds(30));
-
-    String xPathForLogout= ObjReader.getLocator("iLogoutFromTheApplication");
-    String XpathForSignOut=ObjReader.getLocator("iSignOutApplication");
-    WaitStrategy.CLICKABLE.applyAndGet(wait,getDriver(),By.xpath(xPathForLogout),"Logout of the application").click();
-
-    WaitStrategy.CLICKABLE.applyAndGet(wait,getDriver(),By.xpath(XpathForSignOut),"Sign out of the application").click();
-
-}
-
-
-
-@Then("the user approves the late application successfully")
-    public void userApprovesTheLateApplication() throws InterruptedException {
-    String xPathForBissCheckbox = ObjReader.getLocator("iBISSCheckbox");
-    wait = new WebDriverWait(getDriver(), Duration.ofSeconds(30));
-    WebElement checkbox=WaitStrategy.PRESENCE.applyAndGet(wait, getDriver(), By.xpath(xPathForBissCheckbox), "BISS Checkbox");
-    ((JavascriptExecutor)getDriver()).executeScript("arguments[0].scrollIntoView({block:'center'});",checkbox);
-
-
-        ((JavascriptExecutor)getDriver()).executeScript("arguments[0].click();",checkbox);
-
-    selectAllValidationCheckboxes();
-    clicksOnSaveButton();
-    clicksOnApplyButton();
-    userLogsOutOftheENTSCoreApplication();
-}
-
-public void selectAllValidationCheckboxes(){
-
-        String validationCheckboxes= ObjReader.getLocator("iValidationCheckboxes");
-        wait= new WebDriverWait(getDriver(),Duration.ofSeconds(15));
-        wait.until(ExpectedConditions.visibilityOfElementLocated(By.xpath("//h2[normalize-space()='Validations and Overrides']")));
-        List<WebElement> checkboxes = getDriver().findElements(By.xpath(validationCheckboxes));
-        for(int i=0; i<checkboxes.size();i++){
-            List<WebElement> currentCheckboxes= getDriver().findElements(By.xpath(validationCheckboxes));
-            WebElement checkbox= currentCheckboxes.get(i);
-            ((JavascriptExecutor)getDriver()).executeScript("arguments[0].scrollIntoView({block:'center'});",checkbox);
-            if(!checkbox.isSelected()){
-                ((JavascriptExecutor)getDriver()).executeScript("arguments[0].click();",checkbox);
+        String iNotes    = ObjReader.getLocator("iEntsNotes");
+        long   iDeadline = System.currentTimeMillis() + iSeconds * 1000L;
+        while (System.currentTimeMillis() < iDeadline)
+        {
+            try
+            {
+                Locator iBox = xp(iNotes).first();
+                if (!iBox.isVisible() || iBox.inputValue(new Locator.InputValueOptions().setTimeout(2000)).trim().isEmpty())
+                {
+                    log.info("[ENTS-CORE] " + pStage + " completed - next stage on screen.");
+                    return;
+                }
             }
-
+            catch (RuntimeException iChanging)
+            {
+                // the note box was replaced while it was read - the page has moved on
+                log.info("[ENTS-CORE] " + pStage + " completed - the page moved on.");
+                return;
+            }
+            pause(250);
         }
-}
+        log.warning("[ENTS-CORE] " + pStage + ": the note box still holds the note " + iSeconds + " s after Next (ents.core.stage.seconds) - going on.");
+    }
 
 
+    // ***************************************************************************************************************************************************************************************
+    // Function Name : saveTransfer / applyTransfer
+    // Description   : saveTransfer  - lets the page finish loading, clicks Save (must be enabled) and waits until Apply can
+    //                                 be clicked.
+    //                 applyTransfer - clicks Apply (must be enabled) and lets the page finish.
+    //                 WAITCLICKABLE is used on purpose: the plain CLICK falls back to a JavaScript click after 5 seconds,
+    //                 and a JavaScript click on a disabled button does nothing but is logged as passed.
+    // Parameters    : pWhere (String) - "Add Entitlements (Stage 4)", "Data capture" or "Approval", for the log
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    private static void saveTransfer(String pWhere)
+    {
+        String iSave = ObjReader.getLocator("iTransferSaveButton");
+        settle(pWhere + " before Save");
+        iAction("WAITCLICKABLE", "XPATH", iSave, null);
+        iAction("CLICK",         "XPATH", iSave, null);
+        settle(pWhere + " after Save");
+        iAction("WAITCLICKABLE", "XPATH", ObjReader.getLocator("iTransferApplyButton"), null);
+        log.info("[ENTS-CORE] " + pWhere + ": saved, Apply is enabled.");
+    }
 
+    private static void applyTransfer(String pWhere)
+    {
+        String iApply = ObjReader.getLocator("iTransferApplyButton");
+        iAction("WAITCLICKABLE", "XPATH", iApply, null);
+        iAction("CLICK",         "XPATH", iApply, null);
+        settle(pWhere + " after Apply");
+        log.info("[ENTS-CORE] " + pWhere + ": Apply clicked.");
+    }
+
+
+    // ***************************************************************************************************************************************************************************************
+    // Function Name : settle
+    // Description   : Waits until the page has had no network traffic for half a second (Playwright "network idle"), up
+    //                 to ents.core.settle.seconds (default 10). Replaces the Selenium Thread.sleep(3000).
+    //                 Not a check: when the page is still busy after that time the test goes on.
+    // Parameters    : pWhere (String) - where it is called from, for the log
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    private static void settle(String pWhere)
+    {
+        int iSeconds = ConfigManager.getInt("ents.core.settle.seconds", 10);
+        if (iSeconds <= 0)
+        {
+            return;
+        }
+        try
+        {
+            CommonFunctions.getPage().waitForLoadState(LoadState.NETWORKIDLE,
+                    new Page.WaitForLoadStateOptions().setTimeout(iSeconds * 1000.0));
+        }
+        catch (PlaywrightException iStillBusy)
+        {
+            log.info("[ENTS-CORE] " + pWhere + ": the page was still loading after " + iSeconds + " s (ents.core.settle.seconds) - going on.");
+        }
+    }
+
+
+    // ===================================================================================================================================
+    //  HELPERS - checkboxes and radio buttons
+    // ===================================================================================================================================
+
+    // ***************************************************************************************************************************************************************************************
+    // Function Name : ensureChecked
+    // Description   : Ticks a checkbox or selects a radio button, and proves it:
+    //                   1. already ticked / selected: nothing is clicked (a second click would untick a checkbox)
+    //                   2. normal click through iAction, or a JavaScript click on the input when pJavaScriptClick is true
+    //                      (the BISS Checks and validation inputs sit under the Angular Material ripple, as in Selenium)
+    //                   3. still not ticked: one JavaScript click on the input
+    //                   4. still not ticked: the step fails with the name of the box
+    //                 The XPath may point at the mat-checkbox / mat-radio-button, at its label or at the input itself; the
+    //                 state is read from the input (from the "...-checked" class when there is no input).
+    // Parameters    : pXpath (String) - XPath of the box | pWhat (String) - name for the log and the message
+    //                 pJavaScriptClick (boolean) - true = JavaScript click on the input straight away
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    private static void ensureChecked(String pXpath, String pWhat, boolean pJavaScriptClick)
+    {
+        Locator iTarget = xp(pXpath).first();
+        try
+        {
+            iTarget.waitFor(new Locator.WaitForOptions().setState(WaitForSelectorState.ATTACHED).setTimeout(pageSeconds() * 1000.0));
+        }
+        catch (PlaywrightException iMissing)
+        {
+            throw new IllegalStateException("[ENTS-CORE] '" + pWhat + "' was not found within " + pageSeconds() + " s. XPath: " + pXpath, iMissing);
+        }
+
+        Locator iHost  = iTarget.locator("xpath=ancestor-or-self::*[self::mat-checkbox or self::mat-radio-button][1]");
+        Locator iScope = iHost.count() > 0 ? iHost.first() : iTarget;
+        Locator iInput = iScope.locator("xpath=descendant-or-self::input[@type='checkbox' or @type='radio']").first();
+
+        if (isChecked(iInput, iScope))
+        {
+            log.info("[ENTS-CORE] '" + pWhat + "' is already ticked - left as it is.");
+            return;
+        }
+
+        if (pJavaScriptClick && iInput.count() > 0)
+        {
+            scrollQuietly(iInput);
+            UiHelpers.jsClick(iInput);
+        }
+        else
+        {
+            iAction("CLICK", "XPATH", pXpath, null);
+        }
+
+        if (!waitChecked(iInput, iScope) && iInput.count() > 0)
+        {
+            log.warning("[ENTS-CORE] '" + pWhat + "' is not ticked after the click - JavaScript click on its input.");
+            UiHelpers.jsClick(iInput);
+        }
+        if (!waitChecked(iInput, iScope))
+        {
+            throw new IllegalStateException("[ENTS-CORE] '" + pWhat + "' could not be ticked. XPath: " + pXpath);
+        }
+        log.info("[ENTS-CORE] '" + pWhat + "' ticked.");
+    }
+
+    // True when the input is checked; without an input, when the element carries a "...-checked" class
+    private static boolean isChecked(Locator pInput, Locator pScope)
+    {
+        try
+        {
+            if (pInput.count() > 0)
+            {
+                return pInput.isChecked();
+            }
+            String iClass = pScope.getAttribute("class");
+            return iClass != null && iClass.contains("-checked");
+        }
+        catch (RuntimeException iChanging)
+        {
+            return false;
+        }
+    }
+
+    // Gives the page up to 2 seconds to show the tick
+    private static boolean waitChecked(Locator pInput, Locator pScope)
+    {
+        long iDeadline = System.currentTimeMillis() + 2000L;
+        while (true)
+        {
+            if (isChecked(pInput, pScope))
+            {
+                return true;
+            }
+            if (System.currentTimeMillis() > iDeadline)
+            {
+                return false;
+            }
+            pause(200);
+        }
+    }
+
+    // Scrolls to the element; a failure is ignored because the JavaScript click that follows does not need it
+    private static void scrollQuietly(Locator pLocator)
+    {
+        try
+        {
+            pLocator.scrollIntoViewIfNeeded(new Locator.ScrollIntoViewIfNeededOptions().setTimeout(2000));
+        }
+        catch (RuntimeException iNotScrollable)
+        {
+            log.fine("[ENTS-CORE] scrollIntoViewIfNeeded skipped: " + iNotScrollable.getMessage());
+        }
+    }
+
+
+    // ===================================================================================================================================
+    //  HELPERS - settings
+    // ===================================================================================================================================
+
+    // Wait for an ENTS Core page or list (ents.core.page.seconds, default 20)
+    private static int pageSeconds()
+    {
+        return Math.max(1, ConfigManager.getInt("ents.core.page.seconds", 20));
+    }
+
+    // ***************************************************************************************************************************************************************************************
+    // Function Name : loginValue
+    // Description   : Staff login from the feature file, never blank. A value starting with TD: is resolved by
+    //                 CommonFunctions.resolveValue (environment variable TD_<COLUMN>, then -Dtd.<Column>, then the column of
+    //                 the TestData row); any other value is used as it is.
+    // Parameters    : pValue (String) - value from the feature file
+    // Returns       : String - the login
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    private static String loginValue(String pValue)
+    {
+        String iValue    = pValue == null ? "" : pValue.trim();
+        String iResolved = iValue.startsWith("TD:") ? CommonFunctions.resolveValue(iValue) : iValue;
+        iResolved = iResolved == null ? "" : iResolved.trim();
+
+        if (iResolved.isEmpty())
+        {
+            throw new IllegalArgumentException("[ENTS-CORE] No staff login given: '" + iValue + "' is empty"
+                    + (iValue.startsWith("TD:") ? " - fill the " + iValue.substring(3).trim() + " column in the TestData row of " + Hooks.iTestCaseID : "") + ".");
+        }
+        return iResolved;
+    }
+
+
+    // ***************************************************************************************************************************************************************************************
+    // Function Name : staffUrl
+    // Description   : Address of the staff login page, looked up in this order:
+    //                   1. staffEntsCoreUrl through ConfigManager (the Selenium property name, if it was copied over)
+    //                   2. staff.url through ConfigManager (-Dstaff.url=..., BISS_STAFF_URL, application-<env>.properties)
+    //                   3. the Config sheet of TestData.xlsx, row of the current environment, first column found of
+    //                      StaffURL / Staff URL / Staff_URL / StaffUrl
+    //                 2 and 3 are the lookup of TC_15_ENTS.staffUrl (private there). Fails with a clear message when
+    //                 none is set.
+    // Returns       : String - staff login URL
+    // Author        : Aniket Pathare | aniket.pathare@government.ie
+    // Date Created  : 09-12-2026
+    // ***************************************************************************************************************************************************************************************
+    private static String staffUrl()
+    {
+        for (String iProperty : new String[]{ "staffEntsCoreUrl", "staff.url" })
+        {
+            String iUrl = ConfigManager.getOrDefault(iProperty, "").trim();
+            if (!iUrl.isEmpty())
+            {
+                log.info("[ENTS-CORE] Staff login URL from " + iProperty + ": " + iUrl);
+                return iUrl;
+            }
+        }
+
+        String iEnvironment = Hooks.iEnvironment == null ? "" : Hooks.iEnvironment.trim();
+        try
+        {
+            ExcelUtilities iExcel = new ExcelUtilities(
+                    ConfigManager.getOrDefault("test.data.file.path", "src/test/resources/Test_Data/TestData.xlsx"));
+            int iRow = iExcel.findRow("Config", "Env", iEnvironment);
+            if (iRow != -1)
+            {
+                for (String iColumn : STAFF_URL_COLUMNS)
+                {
+                    try
+                    {
+                        String iValue = iExcel.getCellValue("Config", iRow, iColumn);
+                        if (iValue != null && !iValue.trim().isEmpty())
+                        {
+                            log.info("[ENTS-CORE] Staff login URL from Config sheet column '" + iColumn + "': " + iValue.trim());
+                            return iValue.trim();
+                        }
+                    }
+                    catch (Exception iNoColumn)
+                    {
+                        // column not in the sheet - try the next name
+                    }
+                }
+            }
+        }
+        catch (Exception iExcelError)
+        {
+            log.warning("[ENTS-CORE] Could not read the Config sheet: " + iExcelError.getMessage());
+        }
+
+        throw new IllegalStateException("[ENTS-CORE] Staff login URL not set. Add staff.url to application-" + iEnvironment
+                + ".properties (or pass -Dstaff.url=...), or a StaffURL column to the Config sheet.");
+    }
 }
