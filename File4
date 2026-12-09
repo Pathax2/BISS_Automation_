@@ -1,164 +1,56 @@
-Feature: TC_12_STAFF - Scheme Selection BISS CRISS Protein Eco MSSM RCSM E2E Regression Pack
+# =============================================================================================================================================================================================================================
+#                                                                          USAGE APPEAL (TC_26_ENTS / TC_27_ENTS / TC_28_ENTS)
+# =============================================================================================================================================================================================================================
+# Added 09-12-2026 for stepdefinitions.ENTS.TC_26_ENTS. XPaths marked "Selenium repository" are copied unchanged from it.
+# Keys the same steps reuse and that are already in this repository (do not add again):
+#   iUsernametxtbox, iPasswordtxtbox, iLoginbtn, herdSearchInput, herdSearchBtn, iStaffDataProtectionCheckbox, iAuthorizedApplicationSearchBar
 
-  # --------------------------------------------------------------------------------------------------------------------
-  # Legacy  : "Regression Pack for Scheme Selection - Add BISS, CRISS" (BISSAGL-5919, AT-TC-01 to 04,
-  #           tmslinks BISSAGL-14880 / 14879 / 14877 / 14876)
-  #           "Regression Pack for Scheme Selection - Add MSSM, RCSM" (BISSAGL-7582, AT-TC-01 to 05,
-  #           tmslinks BISSAGL-14893 / 14889 / 14885 / 14891 / 14890)
-  # Rewritten 15-10-2026 in the StaffSteps vocabulary. Modernised 22-10-2026: one end-to-end scenario in which every
-  # check runs once; # SECTION markers show which legacy scenarios each part covers.
-  #
-  # Flow:
-  #   SECTION 1 : amendable herd / 2026 - BISS and CRISS cards: position, acronym, full name, View Details dialog, toggle
-  #   SECTION 2 : same screen - CRISS and Protein Aid Scheme selected, Next, Back, deselected: nothing changes
-  #   SECTION 3 : same screen - CRISS, Protein Aid Scheme and Eco changed in one amendment, submitted, recorded in the
-  #               history today, all three flipped; reset in one submit, all three back (same herd, fresh search)
-  #   SECTION 4 : amendable herd / 2024 - MSSM and RCSM cards (shown on 2024 only); selected and deselected: as they were
-  #   SECTION 5 : two more amendable herds / 2024 - MSSM and RCSM report a state (legacy only opened them)
-  #   SECTION 6 : inactive herd (TestData column InactiveHerd) - all ten schemes report a state
-  #
-  # What was merged (legacy -> here):
-  #   - Select-then-deselect was done three times (CRISS, Protein with Next / Back, MSSM / RCSM). It is now one CRISS +
-  #     Protein Aid Scheme pass through Next / Back (Section 2) and one MSSM / RCSM pass on 2024 (Section 4).
-  #     The selection is now checked as flipped after the click, before it is undone (legacy never checked it).
-  #   - Change, submit, check and reset was done twice (CRISS + Protein, then Eco; BISSAGL-7582 AT-TC-04 and 05 were the
-  #     same clicks). It is now one amendment with all three schemes and one reset: 2 submits instead of 4.
-  #   - Section 3 starts on the screen Section 2 leaves (back at the noted state), so the amendment is not searched for
-  #     again; the states noted in Section 2 are the ones Section 3 checks against.
-  #   - "the selection state should be readable" on the 2026 herd is covered by "notes the selection state" (it fails when a
-  #     card shows no state), so it is not repeated before a change.
-  #   - One staff login, and the 2026 amendment is searched for twice instead of 7 times.
-  #   - The MSSM / RCSM card text uses the same card table as BISS / CRISS (blank position = found by acronym).
-  #
-  # Protein Aid Scheme: when Submit Changes reports that the Protein Scheme has no eligible crop, the submit step clicks
-  # OK, gives the first tillage parcel the crop staff.protein.crop (Beans - Spring) and submits again; the reset submit
-  # puts that parcel's old Parcel Use back first (StaffSteps 21-10-2026).
-  #
-  # Test data (23-10-2026 - was fixed herds in legacy and in the 22-10-2026 version):
-  #   Sections 1 to 5 : "the next amendable herd" - DBRouter "Get Amendable Submitted Herds" (StaffTestData AMENDABLE):
-  #                     submitted, no admin check, no Draft / Helpdesk / Draft Dept application, no amendment, two or
-  #                     more land parcels, random order. One pool per scheme year. A herd whose search shows no Amend
-  #                     link is skipped and the next one tried (staff.amendable.tries, default 5).
-  #                     The 2026 herd is amended and reset, so it is left as it was found.
-  #   Section 6       : TD:InactiveHerd - the inactive herd comes from the TestData row of TC_12_STAFF (column
-  #                     InactiveHerd), so no herd number is written in this file. No query finds inactive herds yet.
-  #   Login agr4442 (BISS Co-ordination 1). Password: TD:Password from the TestData row of this test case.
-  #
-  # Step definitions: stepdefinitions.BISS.STAFF.StaffSteps (Scheme selection and amendments, History)
-  # Author: Aniket Pathare | aniket.pathare@government.ie
-  # --------------------------------------------------------------------------------------------------------------------
 
-  Background:
-    Given the staff user is logged in to the BISS internal portal as "agr4442"
+# -------------------------------------------------------- Agent - My Clients herd row ------------------------------------------------------------------------
 
-  @regression @staff @scheme-selection @e2e
-  Scenario: AT-STAFF-SCHEME-E2E-01 - Staff verifies the scheme cards, abandons a selection and submits and resets an amendment
+# Herd Name link in the first row of the My Clients result table (Selenium repository)
+iBISSHerdName                       = //td[contains(@class, 'mat-column-displayName')]//a
 
-    # SECTION 1 : BISS and CRISS cards, details dialogs and toggles - BISSAGL-5919 AT-TC-01 (BISSAGL-14880)
-    When the staff user amends the application for the next amendable herd for scheme year "2026"
-    Then the scheme cards should be presented as follows
-      | position | acronym | title                                                          |
-      | 1        | BISS    | Basic Income Support for Sustainability                        |
-      | 2        | CRISS   | Complementary Redistributive Income Support for Sustainability |
-    And the following scheme details dialogs should be readable
-      | scheme | title                                                          |
-      | BISS   | Basic Income Support for Sustainability                        |
-      | CRISS  | Complementary Redistributive Income Support for Sustainability |
-    And the following schemes should offer a selection toggle
-      | BISS  |
-      | CRISS |
+# Herd Name link in the My Clients row that holds the searched herd. %s replaced at runtime with the herd number
+# New for Playwright - built from the row class of clientTableRows and the cell class of iBISSHerdName
+iBISSHerdNameByHerd                 = //tr[contains(@class,'client-list-element-row')][contains(normalize-space(.),'%s')]//td[contains(@class,'mat-column-displayName')]//a
 
-    # SECTION 2 : Select, Next, Back, deselect - nothing changes - BISSAGL-5919 AT-TC-01 and AT-TC-03 (BISSAGL-14880, 14877)
-    When the staff user notes the selection state of the following schemes
-      | BISS               |
-      | CRISS              |
-      | Protein Aid Scheme |
-      | Eco                |
-    And the staff user selects the following schemes
-      | CRISS              |
-      | Protein Aid Scheme |
-    Then the following schemes should have the opposite selection
-      | CRISS              |
-      | Protein Aid Scheme |
-    When the staff user proceeds to the next step
-    And the staff user goes back and deselects the following schemes
-      | CRISS              |
-      | Protein Aid Scheme |
-    Then the following schemes should have their noted selection
-      | BISS               |
-      | CRISS              |
-      | Protein Aid Scheme |
-      | Eco                |
 
-    # SECTION 3 : CRISS, Protein Aid Scheme and Eco in one amendment, submitted, checked and reset
-    #             BISSAGL-5919 AT-TC-02 (BISSAGL-14879), BISSAGL-7582 AT-TC-04 / 05 (BISSAGL-14891, 14890)
-    When the staff user selects the following schemes
-      | CRISS              |
-      | Protein Aid Scheme |
-      | Eco                |
-    And the staff user submits the amendment and confirms
-    Then the application history should record "Amendment Submitted" today
-    When the staff user opens the "BISS Amendments" screen
-    Then the following schemes should have the opposite selection
-      | CRISS              |
-      | Protein Aid Scheme |
-      | Eco                |
-    # Post-test reset - all three in one submit, then checked from a fresh search
-    When the staff user deselects the following schemes
-      | CRISS              |
-      | Protein Aid Scheme |
-      | Eco                |
-    And the staff user submits the amendment and confirms
-    And the staff user amends the application for the same herd for scheme year "2026"
-    Then the following schemes should have their noted selection
-      | CRISS              |
-      | Protein Aid Scheme |
-      | Eco                |
+# -------------------------------------------------------- Entitlements / Usage - Unused Entitlement Appeal ------------------------------------------------------------------------
 
-    # SECTION 4 : MSSM and RCSM cards on 2024, selected and deselected - BISSAGL-7582 AT-TC-01 (BISSAGL-14893)
-    When the staff user amends the application for the next amendable herd for scheme year "2024"
-    Then the scheme cards should be presented as follows
-      | position | acronym | title                       |
-      |          | MSSM    | Multi Species Sward Measure |
-      |          | RCSM    | Red Clover Silage Measure   |
-    When the staff user notes the selection state of the following schemes
-      | MSSM |
-      | RCSM |
-    And the staff user selects the following schemes
-      | MSSM |
-      | RCSM |
-    Then the following schemes should have the opposite selection
-      | MSSM |
-      | RCSM |
-    When the staff user deselects the following schemes
-      | MSSM |
-      | RCSM |
-    Then the following schemes should have their noted selection
-      | MSSM |
-      | RCSM |
+# Unused Entitlement Appeal tab. %s replaced at runtime with the year, e.g. 2025 (Selenium repository)
+iUnusedEntitlementAppealTab         = //div[@role='tab'][.//span[normalize-space()='Unused Entitlement Appeal %s']]
 
-    # SECTION 5 : two more 2024 herds report a state for MSSM and RCSM - BISSAGL-7582 AT-TC-02 / 03 (BISSAGL-14889, 14885)
-    When the staff user amends the application for the next amendable herd for scheme year "2024"
-    Then the scheme selection screen should be displayed
-    And the selection state should be readable for the following schemes
-      | MSSM |
-      | RCSM |
-    When the staff user amends the application for the next amendable herd for scheme year "2024"
-    Then the scheme selection screen should be displayed
-    And the selection state should be readable for the following schemes
-      | MSSM |
-      | RCSM |
+# Appeal button on the Unused Entitlement Appeal tab (Selenium repository)
+iAppealButton                       = //button[normalize-space()='Appeal']
 
-    # SECTION 6 : Inactive herd, every scheme reports a state - BISSAGL-5919 AT-TC-04 (BISSAGL-14876)
-    When the staff user amends the application for herd "TD:InactiveHerd" for scheme year "2024"
-    Then the selection state should be readable for the following schemes
-      | BISS               |
-      | CRISS              |
-      | ANC                |
-      | Eco                |
-      | Organics           |
-      | SIM                |
-      | Protein Aid Scheme |
-      | CISYF              |
-      | MSSM               |
-      | RCSM               |
+# Grounds for appeal text area on the appeal form (Selenium repository)
+iGroundsForAppeal                   = //textarea[@placeholder= 'Please outline the details of the appeal here']
+
+# Accept checkbox label on the appeal form (Selenium repository)
+iAppealCheckBoxAccept               = //mat-checkbox//label[@class='mdc-label']
+
+# Submit Appeal button on the appeal form (Selenium repository)
+iSubmitAppealButton                 = //button[contains(normalize-space(.), 'Submit Appeal')]
+
+# Message shown once the appeal is submitted, also shown when it was submitted in an earlier run (Selenium repository)
+iAppealAlreadySubmittedMessage      = //*[normalize-space(text())='Appeal has been submitted']
+
+
+# -------------------------------------------------------- HelpDesk user ------------------------------------------------------------------------
+
+# BISS [HelpDesk] application link on the Authorised Applications page (Selenium repository)
+iBissHelpDeskLink                   = //*[normalize-space()='Basic Income Support for Sustainability [HelpDesk]']
+
+# Side navigation entry of the HelpDesk application. %s replaced at runtime with the entry text, e.g. ENTS Helpdesk Dashboard
+# New for Playwright - same side navigation XPaths as TC_03 and TC_15_ENTS, not yet checked against the HelpDesk DOM
+iHelpDeskSideNavTab                 = (//mat-selection-list//span[contains(normalize-space(),'%s')] | //mat-list-item[contains(normalize-space(),'%s')] | //a[contains(normalize-space(),'%s')])[1]
+
+# Search herd box on the ENTS Helpdesk Dashboard (Selenium repository)
+iHelpDeskHerdNumberSearchBox        = //mat-form-field[.//mat-label[normalize-space()='Search herd']]//input
+
+# Search button on the ENTS Helpdesk Dashboard (Selenium repository)
+iHelpDeskSearchButton               = //button[.//span[normalize-space()='Search']]
+
+# View Unused Appeal button for the herd found on the ENTS Helpdesk Dashboard (Selenium repository)
+iAppealViewUnusedAppealButton       = //button[.//span[normalize-space()='View Unused Appeal']]
