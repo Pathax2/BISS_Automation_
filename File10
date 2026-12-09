@@ -1,138 +1,39 @@
-package stepdefinitions.ENTS;
+Feature: TC_27_ENTS - Verify submission of Usage Appeal as an Individual/farmer
 
-import io.cucumber.java.en.And;
-import io.cucumber.java.en.Given;
-import io.cucumber.java.en.Then;
-import io.cucumber.java.en.When;
-import org.junit.jupiter.api.Assertions;
-import org.openqa.selenium.By;
-import org.openqa.selenium.support.ui.ExpectedConditions;
-import org.openqa.selenium.support.ui.WebDriverWait;
-import stepdefinitions.Hooks;
-import utilities.ObjReader;
+  # --------------------------------------------------------------------------------------------------------------------
+  # Purpose:
+  #   An individual (the herd owner) logs in, goes to Entitlements / Usage, opens the Unused Entitlement Appeal tab
+  #   of the year and submits a Usage Appeal.
+  #
+  #   Flow: login -> Entitlements / Usage -> Unused Entitlement Appeal 2025 -> Appeal -> grounds, accept,
+  #         Submit Appeal.
+  #
+  # Test data:
+  #   The individual login and the herd come from the TC_27_ENTS row of TestData.xlsx (columns Username and
+  #   HerdNumber) through "TD:Username" and "TD:HerdNumber". No herd or login is written in this file: CENTEST is a
+  #   copy of production. The herd is not typed anywhere (an individual opens their own herd); it is recorded in the
+  #   log and in the dashboard report.
+  #   A herd can be appealed once per year. When the appeal was already submitted, the last step logs it and passes
+  #   without submitting anything (same as the Selenium version).
+  #
+  # Step reuse:
+  #   Login page / open application / BISS Home / side navigation  -> stepdefinitions.TC_03
+  #   Login with login id and herd, appeal steps                    -> stepdefinitions.ENTS.TC_26_ENTS
+  #
+  # Author : Aniket Pathare | aniket.pathare@government.ie
+  # Created: 09-12-2026 (migrated from the Selenium TC_27_ENTS)
+  # --------------------------------------------------------------------------------------------------------------------
 
-import java.time.Duration;
-import java.util.logging.Logger;
+  Background:
+    Given the individual user is on the login page
+    When the "individual" logs in with login id "TD:Username" and herd "TD:HerdNumber"
+    And the individual opens the "Basic Income Support for Sustainability" application
+    Then the individual should land on the BISS Home page
 
-import static commonFunctions.CommonFunctions.*;
-
-public class TC_26_ENTS {
-
-    private static final Logger log = Logger.getLogger(TC_26_ENTS.class.getName());
-
-    @Given("uses login id {string} and herd {string}")
-    public void theUserUsesLoginIdAndHerd(String loginId, String herdNumber) {
-
-        Hooks.RUNTIME_USERNAME = loginId.trim();
-        Hooks.RUNTIME_HERD = herdNumber.trim();
-
-        System.setProperty("TD:Username", Hooks.RUNTIME_USERNAME);
-        System.setProperty("TD:HerdNumber", Hooks.RUNTIME_HERD);
-
-        log.info("[OVERRIDE] Using specific test data:");
-        log.info("[OVERRIDE] Username = " + Hooks.RUNTIME_USERNAME);
-        log.info("[OVERRIDE] Herd     = " + Hooks.RUNTIME_HERD);
-    }
-
-    @When("the agent searches for an Unused Expired Herd Number {string}")
-    public void theAgentSearchesForUnusedExpiredHerdNumber(String herdNumber) throws InterruptedException {
-        log.info("[STEP] When the agent searches for a unused expired herd number: " + herdNumber);
-
-        // Type the parameter herd number into the search field
-        iAction("TEXTBOX", "XPATH", ObjReader.getLocator("iBISSApplicationSearchTextbox"), herdNumber);
-
-        // Hit the search button to filter the results in the table
-        iAction("CLICK", "XPATH", ObjReader.getLocator("iBISSApplicationSearchBtn"), null);
-
-        Thread.sleep(3000);
-    }
-
-    @When("the agent clicks on the Herd")
-    public void theAgentClicksOnTheHerd() {
-
-        log.info("[STEP] Then the agent clicks on the Herd Name link for the searched herd");
-
-        // Click on the Herd Name hyperlink in the first matching row in the result table
-        iAction("CLICK", "XPATH", ObjReader.getLocator("iBISSHerdName"), null);
-
-
-    }
-
-    @When("the {string} clicks on the Unused Entitlement Appeal {string} tab")
-    public void theUserClicksOnTheUnusedEntitlementAppeal2025(String userType, String year) {
-        String locator= String.format( ObjReader.getLocator("iUnusedEntitlementAppealTab"),year);
-        iAction(
-                "CLICK",
-                "XPATH",locator,
-
-                null
-        );
-
-        log.info("[STEP] Clicked on Unused Entitlement Appeal " +year+" tab");
-    }
-
-    @Then("the {string} clicks on the Appeal button")
-    public void theUserClicksOnTheAppealButton(String userType) {
-
-        iAction(
-                "CLICK",
-                "XPATH",
-                ObjReader.getLocator("iAppealButton"),
-                null
-        );
-
-        log.info("[STEP] Agent clicks on Appeal button");
-    }
-
-    private boolean isVisible(By pLocator, int timeoutInSeconds) {
-        try {
-            new WebDriverWait(getDriver(), Duration.ofSeconds(timeoutInSeconds))
-                    .until(ExpectedConditions.visibilityOfElementLocated(pLocator));
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
-
-    }
-
-    @And("the HelpDesk user clicks on the View Unused Appeal button")
-    public void theHelpDeskUserClicksOnTheViewUnusedAppealButton(){
-        iAction(
-                "CLICK",
-                "XPATH",
-                ObjReader.getLocator("iAppealViewUnusedAppealButton"),
-                null
-        );
-
-        log.info("[STEP] The Helpdesk user clicks on the View Unused Appeal Button");
-
-    }
-
-
-    @And("the {string} submits the Usage Appeal form")
-    public void verifyUsageAppealSubmittedSuccessfully(String userType)  {
-
-        //Stop if this appeal was submitted previously
-        By appealAlreadySubmitted = By.xpath(ObjReader.getLocator("iAppealAlreadySubmittedMessage"));
-
-        if (isVisible(appealAlreadySubmitted, 3)) {
-            log.info("[STEP] Appeal has already been submitted");
-            return;
-        }
-        // If the appeal has not submitted already, complete and submit the appeal form
-
-        iAction("TEXTBOX", "XPATH", ObjReader.getLocator("iGroundsForAppeal"), "Test Automation");
-
-        iAction("CLICK", "XPATH", ObjReader.getLocator("iAppealCheckBoxAccept"), null);
-
-        iAction("CLICK", "XPATH", ObjReader.getLocator("iSubmitAppealButton"), null);
-
-        String iConfirmation = iAction("GETTEXT", "XPATH", ObjReader.getLocator("iAppealAlreadySubmittedMessage"), null);
-        Assertions.assertFalse(iConfirmation.isEmpty(), "Appeal submission success indicator should be visible.");
-        log.info("[STEP] Appeal submitted successfully: " + iConfirmation);
-
-    }
-
-}
-
-
+  @regression @usage @tc27
+  Scenario: AT-ENTS-Appeal Verify submission of Usage Appeal as an Individual
+    And the individual navigates through the farmer side navigation tabs
+      | Entitlements / Usage |
+    And the "individual" clicks on the Unused Entitlement Appeal "2025" tab
+    And the "individual" clicks on the Appeal button
+    Then the "individual" submits the Usage Appeal form
