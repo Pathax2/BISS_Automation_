@@ -1,39 +1,353 @@
-Feature: TC_27_ENTS - Verify submission of Usage Appeal as an Individual/farmer
+package stepdefinitions.Staff;
 
-  # --------------------------------------------------------------------------------------------------------------------
-  # Purpose:
-  #   An individual (the herd owner) logs in, goes to Entitlements / Usage, opens the Unused Entitlement Appeal tab
-  #   of the year and submits a Usage Appeal.
-  #
-  #   Flow: login -> Entitlements / Usage -> Unused Entitlement Appeal 2025 -> Appeal -> grounds, accept,
-  #         Submit Appeal.
-  #
-  # Test data:
-  #   The individual login and the herd come from the TC_27_ENTS row of TestData.xlsx (columns Username and
-  #   HerdNumber) through "TD:Username" and "TD:HerdNumber". No herd or login is written in this file: CENTEST is a
-  #   copy of production. The herd is not typed anywhere (an individual opens their own herd); it is recorded in the
-  #   log and in the dashboard report.
-  #   A herd can be appealed once per year. When the appeal was already submitted, the last step logs it and passes
-  #   without submitting anything (same as the Selenium version).
-  #
-  # Step reuse:
-  #   Login page / open application / BISS Home / side navigation  -> stepdefinitions.TC_03
-  #   Login with login id and herd, appeal steps                    -> stepdefinitions.ENTS.TC_26_ENTS
-  #
-  # Author : Aniket Pathare | aniket.pathare@government.ie
-  # Created: 09-12-2026 (migrated from the Selenium TC_27_ENTS)
-  # --------------------------------------------------------------------------------------------------------------------
+import commonFunctions.CommonFunctions;
+import dev.failsafe.internal.util.Assert;
+import io.cucumber.core.internal.com.fasterxml.jackson.databind.ObjectReader;
+import io.cucumber.java.en.And;
+import io.cucumber.java.en.Then;
+import io.cucumber.java.en.When;
+import org.junit.jupiter.api.Assertions;
+import org.openqa.selenium.By;
+import org.openqa.selenium.JavascriptExecutor;
+import org.openqa.selenium.WebElement;
+import org.openqa.selenium.support.ui.ExpectedConditions;
+import org.openqa.selenium.support.ui.WebDriverWait;
+import stepdefinitions.ENTS.TC_01_ENTS;
+import utilities.ConfigManager;
+import utilities.ObjReader;
+import utilities.ObjectRepositoryExtractor;
+import utilities.WaitStrategy;
 
-  Background:
-    Given the individual user is on the login page
-    When the "individual" logs in with login id "TD:Username" and herd "TD:HerdNumber"
-    And the individual opens the "Basic Income Support for Sustainability" application
-    Then the individual should land on the BISS Home page
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.logging.Logger;
 
-  @regression @usage @tc27
-  Scenario: AT-ENTS-Appeal Verify submission of Usage Appeal as an Individual
-    And the individual navigates through the farmer side navigation tabs
-      | Entitlements / Usage |
-    And the "individual" clicks on the Unused Entitlement Appeal "2025" tab
-    And the "individual" clicks on the Appeal button
-    Then the "individual" submits the Usage Appeal form
+import static commonFunctions.CommonFunctions.*;
+import static stepdefinitions.Staff.StaffSteps.iPerformStaffLogin;
+
+
+public class ENTS_Core_StaffSteps {
+
+    private static final Logger log = Logger.getLogger(ENTS_Core_StaffSteps.class.getName());
+    WebDriverWait wait;
+
+    @And("the user logs into the ENTS core application as {string}")
+    public void userLogsIntoTheENTSCoreApp(String staffUserName1) {
+        WebDriverWait wait= new WebDriverWait(getDriver(), Duration.ofSeconds(30));
+
+        log.info("[STEP] When the staff user logs into the ENTS core application");
+        getDriver().navigate().to(ConfigManager.get("staffEntsCoreUrl"));
+        iPerformStaffLogin(staffUserName1);
+        String searchField= ObjReader.getLocator("iAppSearchBar");
+        WaitStrategy.VISIBLE.applyAndGet(wait,getDriver(),By.xpath(searchField),"Search field is present");
+
+        iAction("TEXTBOX", "XPATH", ObjReader.getLocator("iAppSearchBar"), "ENTS Core Application");
+
+        iAction("CLICK", "XPATH", ObjReader.getLocator("iENTSCoreApplicationLink"), null);
+
+    }
+
+    @And("the user enters the herd ID and clicks on search")
+    public void userEntersTheHerdIdAndClickOnSearch() {
+
+        String herdId = TC_01_ENTS.iTransferorHerd;
+
+        By landingPage= By.xpath(ObjReader.getLocator("iEntsLangingPage"));
+        By resultTable= By.xpath(ObjReader.getLocator("iHerdSearchResults"));
+        By herdWithoutEndDate= By.xpath(ObjReader.getLocator("iHerdWithoutEndDate"));
+        iAction("TEXTBOX", "XPATH", ObjReader.getLocator("iSearchField"), herdId);
+  iAction("CLICK", "XPATH", ObjReader.getLocator("iSearchButton"), "");
+
+  By pageAfterSearch= getWait().until(driver->{
+
+      if(ExpectedConditions.visibilityOfElementLocated(landingPage).apply(getDriver())!=null){
+          return landingPage;
+      }
+
+      if(ExpectedConditions.visibilityOfElementLocated(resultTable).apply(getDriver())!=null && ExpectedConditions.elementToBeClickable(herdWithoutEndDate).apply(getDriver())!=null){
+          return resultTable;
+      }
+      return null;
+
+        });
+
+  if (herdWithoutEndDate.equals(pageAfterSearch)){
+      selectHerdWithoutEndDate();
+      getWait().until(ExpectedConditions.visibilityOfElementLocated(landingPage));
+  }
+  log.info("User landed on summary Page");
+  }
+
+
+
+
+//        getWait().until(ExpectedConditions.or(ExpectedConditions.visibilityOfElementLocated(resultTable),ExpectedConditions.visibilityOfElementLocated(landingPage)));
+//        if(getDriver().findElements(resultTable).stream().anyMatch((WebElement::isDisplayed))){
+//            selectHerdWithoutEndDate();
+//        }else{
+//
+//            log.info("User landed directly on ENTS Summary Page");
+//
+//
+//        }
+//
+//    }
+//
+////        try{
+//        iAction("TEXTBOX", "XPATH", ObjReader.getLocator("iSearchField"), herdId);
+//        iAction("CLICK", "XPATH", ObjReader.getLocator("iSearchButton"), "");
+//
+//            //CASE 1:
+//            //if next page is loaded directly
+//            if (CommonFunctions.isElementDisplayed(By.xpath(ObjReader.getLocator("iEntsLangingPage")), "landingPage")) {
+//
+//                log.info("User landed directly to ENTS summary Page");
+//            //CASE 2:
+//                //if multiple herd records are displayed in the table below
+//            } else if (CommonFunctions.isElementDisplayed(By.xpath(ObjReader.getLocator("iHerdSearchResults")), "herdSearchResultTable")) {
+//                log.info("Multiple herd records are displayed");
+//                //if yes then click on the Owner Id link without the end date
+//                selectHerdWithoutEndDate();
+//
+//            }else{
+//
+//                throw new Exception("Expected herd details page or herd results table was not displayed");
+//            }
+//        } catch(Exception e){
+//            throw new RuntimeException("Failed while searching for herd id in ENTS core", e);
+//        }
+//
+//    }
+
+    public void selectHerdWithoutEndDate() {
+
+
+        try {
+
+            String herdWithoutEndDate = ObjReader.getLocator("iHerdWithoutEndDate");
+            iAction("SCROLLTOELEMENT", "XPATH", herdWithoutEndDate, "");
+            log.info("Herd record without End Date Selected");
+            iAction("CLICK", "XPATH", herdWithoutEndDate, "");
+
+        }
+        catch(Exception e){
+            throw new RuntimeException("Unable to select herd without  End Date", e);
+        }
+    }
+
+   @When("the user clicks on the scheme year {string}")
+   public void userClicksOnTheSchemeYear(String year){
+
+        log.info("User clicks on the scheme year: " +year);
+        String schemeYearXpath= ObjReader.getLocator("iSchemeYear").replace("YEAR", year);
+        iAction("CLICK", "XPATH", schemeYearXpath,"");
+   }
+
+   @And("the user clicks on menu option {string}")
+    public void userClicksOnTheOption(String menuOption){
+
+        log.info("User clicks on the option: "+menuOption);
+        String optionTabXpath= ObjReader.getLocator("iMenuOption");
+       optionTabXpath= String.format(optionTabXpath,menuOption);
+       new WebDriverWait(getDriver(), Duration.ofSeconds(30)).until(ExpectedConditions.elementToBeClickable(By.xpath(optionTabXpath)));
+        iAction("CLICK", "XPATH", optionTabXpath,"");
+
+   }
+
+    @Then("the submitted transfer application should be displayed")
+    public void verifySubmittedTransferApplication(){
+        String today= LocalDate.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+        // Get values from first row
+
+    String actualTransferee= iAction("GETTEXT","XPATH",String.format(ObjReader.getLocator("iFirstTransferRowColumn"), "transferee"),"").replaceAll("\\s*\\(\\d+\\)","").trim();
+    String actualReceivedDate=iAction("GETTEXT","XPATH",String.format(ObjReader.getLocator("iFirstTransferRowColumn"), "dateReceived "),"").trim();
+    String actualStatus=iAction("GETTEXT","XPATH",String.format(ObjReader.getLocator("iFirstTransferRowColumn"), "appStatusDesc"),"").trim();
+    Assertions.assertEquals(TC_01_ENTS.iTransfereeHerd,actualTransferee,"Transferee does not match the Inet submitted application");
+    Assertions.assertTrue(actualReceivedDate.contains((today)),"Expected received date: " +today+" but found: "+ actualReceivedDate);
+    Assertions.assertEquals("Received", actualStatus,"Expected status received but found: " +actualStatus);
+}
+
+@And("the user clicks on the {string} button in the Transfer Out section")
+    public void userClicksOnTheButton(String buttonName){
+    log.info("User clicks on the " +buttonName+ " in the Transfer Out section");
+    String xpath= String.format(ObjReader.getLocator("iTransferActionButton"),buttonName);
+    iAction("CLICK", "XPATH",xpath,"");
+
+}
+
+@And("the user completes the Supporting Documentation section for {string}")
+    public void userCompletesTheSupportingDocumentationSection(String transferType){
+
+        String checkBoxesXpath= ObjReader.getLocator("iDocumentCheckboxes");
+        WebDriverWait wait= new WebDriverWait(getDriver(), Duration.ofSeconds(15));
+        WaitStrategy.VISIBLE.applyAndGet(wait,getDriver(),By.xpath(checkBoxesXpath),"Document Checkbox");
+        int count= getDriver().findElements(By.xpath(checkBoxesXpath)).size();
+        System.out.println(count);
+        for(int i=1;i<=count;i++) {
+            iAction("SCROLLTOELEMENT", "XPATH", checkBoxesXpath, "");
+            iAction("CLICK", "XPATH", "(" + checkBoxesXpath + ")[" + i + "]", "");
+
+        }
+        if(transferType.equalsIgnoreCase("Inheritance")){
+            String tagName= "Inheritance Beneficiary List";
+            String manageTagsXpath= ObjReader.getLocator("iManageTags");
+            iAction("SCROLLTOELEMENT", "XPATH",manageTagsXpath,"");
+            iAction("CLICK", "XPATH",manageTagsXpath,"");
+            String tagXpath= String.format(ObjReader.getLocator("iDocumentTag"),tagName);
+            iAction("SCROLLTOELEMENT", "XPATH", tagXpath,"");
+            iAction("CLICK","XPATH", tagXpath, "");
+
+        }
+
+    String radioButtonXpath= ObjReader.getLocator("iAreSupportingDocumentsRequired");
+    WaitStrategy.VISIBLE.applyAndGet(wait,getDriver(),By.xpath(radioButtonXpath),"Radio button for confirming all documents have been attached");
+    iAction("CLICK", "XPATH", radioButtonXpath,"");
+    userEntersTheENTSNotes();
+    userClicksOnNextButton();
+
+
+}
+
+public void userEntersTheENTSNotes(){
+
+        iAction("TEXTBOX", "XPATH", ObjReader.getLocator("iEntsNotes"),"All Supporting doc have been verified");
+}
+
+public void userClicksOnNextButton(){
+    iAction("SCROLLTOELEMENT", "XPATH", ObjReader.getLocator("iEntsNextButton"), "");
+
+    iAction("CLICK", "XPATH", ObjReader.getLocator("iEntsNextButton"),"");
+
+}
+
+@And("the user completes the Transferor Details section-Stage 2")
+    public void userCompletesTheTransferorDetailsSection(){
+
+     iAction("CLICK", "XPATH", ObjReader.getLocator("iIsTransferorSignatureSignedByTheTransferor"),"");
+    iAction("CLICK", "XPATH", ObjReader.getLocator("iHasTheWitnessSignedTheDocument"),"");
+
+    userEntersTheENTSNotes();
+    userClicksOnNextButton();
+
+}
+
+@And("the user completes the Transferee Details section-Stage 3")
+    public void userCompletesTheTransfereeDetailsSection(){
+    userEntersTheENTSNotes();
+    userClicksOnNextButton();
+
+}
+
+@And("the user completes the Add Entitlements section-Stage 4")
+public void userCompletesTheAddEntitlementSection() throws InterruptedException {
+    userEntersTheENTSNotes();
+    clicksOnSaveButton();
+
+}
+
+@And("the user clicks on the Apply button")
+public void userClicksOnTheApplyButton(){
+
+    clicksOnApplyButton();
+}
+
+
+public void clicksOnSaveButton() throws InterruptedException {
+    String xpath= ObjReader.getLocator("iTransferSaveButton");
+    WebDriverWait wait= new WebDriverWait(getDriver(), Duration.ofSeconds(30));
+  //  WaitStrategy.PRESENCE.applyAndGet(wait,getDriver(),By.xpath(xpath),"Save Button presence");
+    iAction("SCROLLTOELEMENT", "XPATH", ObjReader.getLocator("iTransferSaveButton"), "");
+    Thread.sleep(3000);
+
+WaitStrategy.CLICKABLE.applyAndGet(wait,getDriver(),By.xpath(xpath),"Save Button clickable").click();
+String applyXpath=ObjReader.getLocator("iTransferApplyButton");
+    WaitStrategy.CLICKABLE.applyAndGet(wait,getDriver(),By.xpath(xpath),"Apply Button");
+
+
+}
+
+public void clicksOnApplyButton(){
+
+        String xpath= ObjReader.getLocator("iTransferApplyButton");
+        WebDriverWait wait= new WebDriverWait(getDriver(), Duration.ofSeconds(30));
+   // WaitStrategy.CLICKABLE.applyAndGet(wait,getDriver(),By.xpath(xpath),"Apply Button");
+        iAction("CLICK", "XPATH", xpath,"");
+}
+
+@And("the user logs out of the application and logs back in with different login id {string} to approve the application")
+    public void userLogoutAndReLoginsToApproveApplication(String staffUserName){
+ wait= new WebDriverWait(getDriver(), Duration.ofSeconds(30));
+
+        String xPathForLogout= ObjReader.getLocator("iLogoutFromTheApplication");
+        String XpathForSignOut=ObjReader.getLocator("iSignOutApplication");
+    WaitStrategy.CLICKABLE.applyAndGet(wait,getDriver(),By.xpath(xPathForLogout),"Logout of the application").click();
+
+    WaitStrategy.CLICKABLE.applyAndGet(wait,getDriver(),By.xpath(XpathForSignOut),"Sign out of the application").click();
+    iPerformStaffLogin(staffUserName);
+    iAction("CLICK", "XPATH", ObjReader.getLocator("iENTSCoreApplicationLink"), null);
+    userEntersTheHerdIdAndClickOnSearch();
+    userClicksOnTheSchemeYear("2026");
+    userClicksOnTheOption("Transfers");
+
+}
+
+@And("the user switches to the Inet Application")
+    public void switchToInetApplication(){
+
+        getDriver().quit();
+        CommonFunctions.launchBrowser("CHROME", "https://biss-inet-ui-biss-sit.apps.services1.agriculture.gov.ie/#/");
+
+
+}
+
+public void userLogsOutOftheENTSCoreApplication(){
+    wait= new WebDriverWait(getDriver(), Duration.ofSeconds(30));
+
+    String xPathForLogout= ObjReader.getLocator("iLogoutFromTheApplication");
+    String XpathForSignOut=ObjReader.getLocator("iSignOutApplication");
+    WaitStrategy.CLICKABLE.applyAndGet(wait,getDriver(),By.xpath(xPathForLogout),"Logout of the application").click();
+
+    WaitStrategy.CLICKABLE.applyAndGet(wait,getDriver(),By.xpath(XpathForSignOut),"Sign out of the application").click();
+
+}
+
+
+
+@Then("the user approves the late application successfully")
+    public void userApprovesTheLateApplication() throws InterruptedException {
+    String xPathForBissCheckbox = ObjReader.getLocator("iBISSCheckbox");
+    wait = new WebDriverWait(getDriver(), Duration.ofSeconds(30));
+    WebElement checkbox=WaitStrategy.PRESENCE.applyAndGet(wait, getDriver(), By.xpath(xPathForBissCheckbox), "BISS Checkbox");
+    ((JavascriptExecutor)getDriver()).executeScript("arguments[0].scrollIntoView({block:'center'});",checkbox);
+
+
+        ((JavascriptExecutor)getDriver()).executeScript("arguments[0].click();",checkbox);
+
+    selectAllValidationCheckboxes();
+    clicksOnSaveButton();
+    clicksOnApplyButton();
+    userLogsOutOftheENTSCoreApplication();
+}
+
+public void selectAllValidationCheckboxes(){
+
+        String validationCheckboxes= ObjReader.getLocator("iValidationCheckboxes");
+        wait= new WebDriverWait(getDriver(),Duration.ofSeconds(15));
+        wait.until(ExpectedConditions.visibilityOfElementLocated(By.xpath("//h2[normalize-space()='Validations and Overrides']")));
+        List<WebElement> checkboxes = getDriver().findElements(By.xpath(validationCheckboxes));
+        for(int i=0; i<checkboxes.size();i++){
+            List<WebElement> currentCheckboxes= getDriver().findElements(By.xpath(validationCheckboxes));
+            WebElement checkbox= currentCheckboxes.get(i);
+            ((JavascriptExecutor)getDriver()).executeScript("arguments[0].scrollIntoView({block:'center'});",checkbox);
+            if(!checkbox.isSelected()){
+                ((JavascriptExecutor)getDriver()).executeScript("arguments[0].click();",checkbox);
+            }
+
+        }
+}
+
+
+
+}
